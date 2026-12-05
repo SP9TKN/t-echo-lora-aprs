@@ -88,7 +88,8 @@ button shows older messages. Circles screen: hollow squares are stations beyond 
 4. **Offline:** install the page as an app – Android: Chrome menu ⋮ → *Install app*; PC: the install icon in the
    address bar; or the button under *Help → Offline use*. The installed app works without internet, Bluetooth
    included; only the Firmware tab needs internet. On a PC you can also open `t-echo-configurator.html` from the
-   [release](https://github.com/SP9TKN/t-echo-lora-aprs/releases) straight from the disk.
+   [release](https://github.com/SP9TKN/t-echo-lora-aprs/releases) straight from the disk. There is no APK on
+   purpose: on a phone the installed page is the app (Chrome adds the icon and keeps it up to date).
 
 ## Installation
 

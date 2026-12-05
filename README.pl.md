@@ -87,7 +87,8 @@ starsze. Ekran Circles: puste kwadraty to stacje poza największym okręgiem.
 4. **Offline:** zainstaluj stronę jako aplikację – Android: menu Chrome ⋮ → *Zainstaluj aplikację*; PC: ikona
    instalacji w pasku adresu; albo przycisk w *Help → Offline use*. Zainstalowana aplikacja działa bez internetu,
    razem z Bluetooth; internet jest potrzebny tylko w zakładce Firmware. Na PC możesz też otworzyć z dysku plik
-   `t-echo-configurator.html` z [wydania](https://github.com/SP9TKN/t-echo-lora-aprs/releases).
+   `t-echo-configurator.html` z [wydania](https://github.com/SP9TKN/t-echo-lora-aprs/releases). Celowo nie ma
+   pliku APK: na telefonie aplikacją jest zainstalowana strona (Chrome dodaje ikonę i sam ją aktualizuje).
 
 ## Instalacja
 
