@@ -524,6 +524,23 @@ static void draw_messages_screen(uint8_t top)
 	uint8_t pages = (count + MESSAGES_PER_PAGE - 1) / MESSAGES_PER_PAGE;
 	uint8_t page = m_display_msg_page % pages;
 
+	// more than one page (touch button): scroll bar at the right edge shows the position
+	uint8_t right = EPAPER_WIDTH;
+	if(pages > 1) {
+		uint8_t y0 = top + 2;
+		uint8_t y1 = EPAPER_HEIGHT - 2;
+		uint8_t h = (uint8_t)((y1 - y0) / pages);
+		if(h < 8) {
+			h = 8;
+		}
+		uint8_t y = (uint8_t)(y0 + (uint16_t)(y1 - y0 - h) * page / (pages - 1));
+
+		epaper_fb_move_to(EPAPER_WIDTH - 2, y0);
+		epaper_fb_line_to(EPAPER_WIDTH - 2, y1, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
+		epaper_fb_fill_rect(EPAPER_WIDTH - 4, y, EPAPER_WIDTH - 1, y + h, EPAPER_COLOR_BLACK);
+		right = EPAPER_WIDTH - 7;
+	}
+
 	for(uint8_t k = 0; k < MESSAGES_PER_PAGE; k++) {
 		uint8_t idx = page * MESSAGES_PER_PAGE + k;
 		const message_t *m = messages_get(idx);
@@ -552,14 +569,14 @@ static void draw_messages_screen(uint8_t top)
 			snprintf(s, sizeof(s), "%s", t);
 		}
 
-		epaper_fb_move_to(EPAPER_WIDTH - epaper_fb_calc_text_width(s), header_base);
+		epaper_fb_move_to(right - epaper_fb_calc_text_width(s), header_base);
 		epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 
-		draw_text_fit(m->text, 0, text_base, EPAPER_WIDTH);
+		draw_text_fit(m->text, 0, text_base, right);
 
 		if(k < MESSAGES_PER_PAGE - 1 && messages_get(idx + 1)) {
 			epaper_fb_move_to(0, text_base + 5);
-			epaper_fb_line_to(EPAPER_WIDTH - 1, text_base + 5, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
+			epaper_fb_line_to(right - 1, text_base + 5, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
 		}
 	}
 }
@@ -582,6 +599,7 @@ void redraw_display(bool full_update)
 	// calculate GNSS satellite count
 	uint8_t gps_sats_tracked = 0;
 	uint8_t glonass_sats_tracked = 0;
+	uint8_t beidou_sats_tracked = 0;
 
 	uint8_t gnss_total_sats_used;
 	uint8_t gnss_total_sats_tracked;
@@ -599,8 +617,15 @@ void redraw_display(bool full_update)
 		}
 	}
 
-	gnss_total_sats_in_view = m_nmea_data.sat_info_count_gps + m_nmea_data.sat_info_count_glonass;
-	gnss_total_sats_tracked = gps_sats_tracked + glonass_sats_tracked;
+	for(uint8_t i = 0; i < m_nmea_data.sat_info_count_beidou; i++) {
+		if(m_nmea_data.sat_info_beidou[i].snr >= 0) {
+			beidou_sats_tracked++;
+		}
+	}
+
+	gnss_total_sats_in_view = m_nmea_data.sat_info_count_gps + m_nmea_data.sat_info_count_glonass
+		+ m_nmea_data.sat_info_count_beidou;
+	gnss_total_sats_tracked = gps_sats_tracked + glonass_sats_tracked + beidou_sats_tracked;
 
 	gnss_total_sats_used = 0;
 	for(uint8_t i = 0; i < NMEA_NUM_FIX_INFO; i++) {
@@ -892,11 +917,23 @@ void redraw_display(bool full_update)
 						continue;
 					}
 
-					snprintf(s, sizeof(s), "%s: %s [%s] Sats: %d",
+					// per system as in the status line: used / tracked / in view
+					uint8_t tracked = 0, in_view = 0;
+					if(fix_info->sys_id == NMEA_SYS_ID_GPS) {
+						tracked = gps_sats_tracked;
+						in_view = m_nmea_data.sat_info_count_gps;
+					} else if(fix_info->sys_id == NMEA_SYS_ID_GLONASS) {
+						tracked = glonass_sats_tracked;
+						in_view = m_nmea_data.sat_info_count_glonass;
+					} else if(fix_info->sys_id == NMEA_SYS_ID_BEIDOU) {
+						tracked = beidou_sats_tracked;
+						in_view = m_nmea_data.sat_info_count_beidou;
+					}
+
+					snprintf(s, sizeof(s), "%s: %s %d/%d/%d",
 							nmea_sys_id_to_short_name(fix_info->sys_id),
 							nmea_fix_type_to_string(fix_info->fix_type),
-							fix_info->auto_mode ? "auto" : "man",
-							fix_info->sats_used);
+							fix_info->sats_used, tracked, in_view);
 
 					epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 
@@ -910,15 +947,6 @@ void redraw_display(bool full_update)
 
 				snprintf(s, sizeof(s), "DOP H: %s V: %s P: %s",
 						tmp1, tmp2, tmp3);
-
-				epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
-
-				yoffset += line_height;
-				epaper_fb_move_to(0, yoffset);
-
-				snprintf(s, sizeof(s), "Trk: GP: %d/%d, GL: %d/%d",
-						gps_sats_tracked, m_nmea_data.sat_info_count_gps,
-						glonass_sats_tracked, m_nmea_data.sat_info_count_glonass);
 
 				epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 

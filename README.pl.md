@@ -1,12 +1,13 @@
 # T-Echo LoRa-APRS – fork SP9TKN
 
-Fork projektu [cfr34k/t-echo-lora-aprs](https://github.com/cfr34k/t-echo-lora-aprs), firmware'u LoRa-APRS dla
-LilyGO T-Echo autorstwa Thomasa Kolba (DL5TKL). Dodaje konfigurator WWW, wiadomości APRS, mapę słyszanych stacji
-z Twoją prędkością i kierunkiem, jednostki metryczne lub imperialne, kalibrację czujnika BME280 zależną od
-temperatury, lokalną strefę czasową, aktualizację firmware'u z konfiguratora i kilka poprawek. Wszystko, co miał
-oryginalny firmware, działa dalej. Pełna dokumentacja oryginału (po angielsku) jest w [README.md](README.md).
+Firmware LoRa-APRS dla LilyGO T-Echo, fork projektu [cfr34k/t-echo-lora-aprs](https://github.com/cfr34k/t-echo-lora-aprs)
+autorstwa Thomasa Kolba (DL5TKL). Z nim T-Echo jest oszczędnym trackerem i odbiornikiem LoRa-APRS, zgodnym
+z popularnymi [iGate'ami LoRa-APRS](https://github.com/lora-aprs/LoRa_APRS_iGate). Fork dodaje konfigurator WWW,
+wiadomości APRS, mapę słyszanych stacji z Twoją prędkością i kierunkiem, BeiDou, jednostki metryczne lub
+imperialne, kalibrację czujnika BME280 zależną od temperatury, lokalną strefę czasową, aktualizację firmware'u
+z konfiguratora i kilka poprawek.
 
-Menu T-Echo i konfigurator są po angielsku.
+Menu T-Echo i konfigurator są po angielsku. Wersja angielska tej strony: [README.md](README.md).
 
 <img src="doc/photos/t-echo.jpg" width="420" alt="LilyGO T-Echo z tym firmware'em">
 
@@ -15,29 +16,48 @@ i aktualizacja firmware'u przez Bluetooth, bezpośrednio w Chrome lub Edge (Wind
 Zainstalowany jako aplikacja działa też offline. Tryb demo z symulowanym T-Echo:
 <https://sp9tkn.github.io/t-echo-lora-aprs/#demo>.
 
-## Co nowego w tym forku
+## Możliwości
+
+Z oryginalnego firmware'u:
+
+- Bardzo mały pobór prądu: zasilane są tylko używane moduły, nRF52840 większość czasu śpi. Ze standardowym
+  akumulatorem 800 mAh: ponad 10 godzin śledzenia, kilka dni odbioru, 1–4 miesiące czuwania z Bluetooth
+  (zależnie od wersji sprzętu).
+- Tracker z smart beaconingiem (nadawanie zależy od ruchu), moc do +22 dBm.
+- Odbiornik: dekoduje odebrane ramki i pokazuje znak, pozycję, odległość i kierunek; ramki, których nie umie
+  odczytać, pokazuje jako tekst.
+- Pozycje APRS w formacie zwykłym (z wysokością i dokładnością `!DAO!`) albo skompresowanym (13 znaków razem
+  z wysokością i symbolem); wszystkie są też dekodowane.
+- E-papier z częściowym odświeżaniem (0,3 s, bez migania) i pełnym odświeżeniem co godzinę przeciw duchom.
+- *Keep GNSS powered*, żeby złapać dobry fix przed nadawaniem; Bluetooth zabezpieczony parowaniem z PIN-em.
+
+Nowe w tym forku:
 
 - **Konfigurator WWW** ([docs/index.html](docs/index.html)): znak, komentarz, symbol, radio LoRa z presetami
   (Polska, Europa, Wielka Brytania), opcje ramki, co ile ramek komentarz, strefa czasowa, jednostki, ekran
   Circles. Zapisuje tylko to, co się zmieniło, odczytuje z powrotem do sprawdzenia i mówi, czy potrzebny jest
-  reset. Pasek postępu pokazuje każdy krok łączenia. Działa ze strony w sieci, jako zainstalowana aplikacja,
-  także offline (Android i PC), albo jako jeden lokalny plik dołączany do każdego wydania. Strona nie pobiera
-  niczego z innych serwisów (czcionki są w niej); tylko zakładka Firmware pyta GitHuba o najnowsze wydanie.
+  reset. Działa ze strony w sieci, jako zainstalowana aplikacja, także offline (Android i PC), albo jako jeden
+  plik dołączany do każdego wydania. Strona nie pobiera niczego z innych serwisów (czcionki są w niej); tylko
+  zakładka Firmware pyta GitHuba o najnowsze wydanie.
 - **Aktualizacja firmware'u** w konfiguratorze (zakładka *Firmware*): wersja na T-Echo i najnowsze wydanie,
   pobranie pliku UF2, restart T-Echo do bootloadera UF2 przez Bluetooth i instrukcja krok po kroku. Gdy dysk
   TECHOBOOT jest otwarty, T-Echo pokazuje na ekranie, co zrobić.
 - **Wiadomości APRS**: T-Echo odbiera wiadomości do siebie i je potwierdza, a wysyła wiadomości wpisane
   w konfiguratorze (do 4 nadań, aż adresat potwierdzi; na czas czekania odbiornik włącza się sam). Nowy ekran
-  **Messages** i zakładka Messages w konfiguratorze. T-Echo trzyma 16 najnowszych wiadomości; 8 najnowszych
-  zapisuje we flashu, więc przeżywają reset i wyłączenie (zapis tylko po zmianie, kilka sekund po ostatniej).
+  **Messages**: 4 wiadomości na stronę, przycisk dotykowy przewija strony, pasek z prawej pokazuje pozycję.
+  T-Echo trzyma **100 najnowszych wiadomości**, także po resecie i wyłączeniu: każda wiadomość jest raz
+  zapisywana w dzienniku we własnym obszarze flasha (32 kB, osobno od ustawień), stan końcowy dopisuje kilka
+  bajtów. Konfigurator pokazuje 20 najnowszych, starsze na życzenie, i czyta tylko to, co nowe.
+- **GPS, GLONASS i BeiDou**: moduł GNSS (Quectel L76K) używa teraz także BeiDou – więcej satelitów, szybszy
+  i pewniejszy fix. Ekran GNSS pokazuje dla każdego systemu satelity użyte, śledzone i widoczne.
 - **Ekran Circles**: Twoja pozycja w środku, północ u góry, do 4 okręgów odległości (domyślnie jeden, 25 km,
   ustawiane w konfiguratorze) i stacje słyszane w ostatniej godzinie (limit wieku do ustawienia), każda ze
   znakiem; stacje poza największym okręgiem są rysowane na jego brzegu. Na dole po lewej Twoja prędkość, po
-  prawej kierunek jako strzałka i w stopniach (powyżej prędkości marszu). Przy włączonym GNSS ekran odświeża
-  się co 15 s (jak wszystkie ekrany), a wcześniej, częściowo, gdy kierunek zmieni się o 15° albo prędkość
-  o 3 km/h, najczęściej co 10 s: każde odświeżenie e-papieru kosztuje energię.
-- **Jednostki metryczne lub imperialne** (konfigurator albo menu *GNSS Utilities → Units*): wysokość, prędkość, odległości,
-  temperatura i ciśnienie na wszystkich ekranach. Ramki APRS zostają w jednostkach ze specyfikacji APRS.
+  prawej kierunek jako strzałka i w stopniach (powyżej prędkości marszu). Odświeżanie co 15 s przy włączonym
+  GNSS, wcześniej tylko przy zmianie kierunku o 15° albo prędkości o 3 km/h, najczęściej co 10 s: każde
+  odświeżenie e-papieru kosztuje energię.
+- **Jednostki metryczne lub imperialne** (konfigurator albo menu *GNSS Utilities → Units*): wysokość, prędkość,
+  odległości, temperatura i ciśnienie na wszystkich ekranach. Ramki APRS zostają w jednostkach ze specyfikacji.
 - **Kalibracja BME280**: tabela poprawek (do 16 punktów) według temperatury czujnika, dla temperatury,
   wilgotności i ciśnienia. Wilgotność może być przeliczana fizycznie dla poprawionej temperatury (punkt rosy).
   Opcjonalny model nagrzewania: poprawki temperatury i wilgotności działają tylko, gdy GNSS jest zasilany,
@@ -52,25 +72,39 @@ Zainstalowany jako aplikacja działa też offline. Tryb demo z symulowanym T-Ech
 - **Keep GNSS powered** jest pamiętane po wyłączeniu i resecie.
 - **Polskie parametry LoRa-APRS**: aktualizacja z wersji z gałęzi `settings_for_poland` (434,855 MHz, SF9,
   CR 4/7) zachowuje te parametry modulacji zamiast wracać do SF12.
-- Poprawki: odśmiecanie pamięci flash z ustawieniami (ustawienia mogły przestać się zapisywać), nieudany zapis
-  ustawienia nie blokuje już kolejnych zapisów, nowa ramka LoRa nie nadpisuje już bufora nadawanej ramki.
-- Skrypt budowania pod Windows ([build_win.ps1](build_win.ps1)) i renderer ekranów
-  ([test/screens](test/screens)), który rysuje każdy ekran prawdziwym kodem wyświetlacza (obrazki poniżej).
+- Poprawki oryginału: odśmiecanie pamięci flash z ustawieniami (ustawienia mogły przestać się zapisywać),
+  nieudany zapis ustawienia nie blokuje już kolejnych, usuwanie ustawienia działa, nowa ramka LoRa nie nadpisuje
+  już bufora nadawanej ramki.
 
 ## Ekrany
 
 | | | | |
 |:-:|:-:|:-:|:-:|
-| <img src="doc/screenshots/rendered/01_startup.png" width="190"><br>Ekran startowy | <img src="doc/screenshots/rendered/02_gnss_status.png" width="190"><br>Stan GNSS | <img src="doc/screenshots/rendered/03_tracker.png" width="190"><br>Tracker | <img src="doc/screenshots/rendered/04_rx_overview.png" width="190"><br>Odebrane ramki |
-| <img src="doc/screenshots/rendered/05_rx_detail.png" width="190"><br>Szczegóły ramki | <img src="doc/screenshots/rendered/06_clock_weather.png" width="190"><br>Zegar (czas lokalny) i poprawiona pogoda | <img src="doc/screenshots/rendered/07_circles.png" width="190"><br>**Circles** (nowy) | <img src="doc/screenshots/rendered/08_messages.png" width="190"><br>**Messages** (nowy) |
-| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>PIN parowania Bluetooth | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Menu główne | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>GNSS Utilities z **Time zone** | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
-| <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced z **Comment** | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Aktualizacja firmware'u** (nowy) | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Zegar i pogoda, **imperialne** |
+| <img src="doc/screenshots/rendered/01_startup.png" width="190"><br>Ekran startowy | <img src="doc/screenshots/rendered/02_gnss_status.png" width="190"><br>Stan GNSS: GPS, GLONASS, **BeiDou** | <img src="doc/screenshots/rendered/03_tracker.png" width="190"><br>Tracker | <img src="doc/screenshots/rendered/04_rx_overview.png" width="190"><br>Odebrane ramki |
+| <img src="doc/screenshots/rendered/05_rx_detail.png" width="190"><br>Szczegóły ramki | <img src="doc/screenshots/rendered/06_clock_weather.png" width="190"><br>Zegar (czas lokalny) i poprawiona pogoda | <img src="doc/screenshots/rendered/07_circles.png" width="190"><br>**Circles** | <img src="doc/screenshots/rendered/08_messages.png" width="190"><br>**Messages** z paskiem przewijania |
+| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>PIN parowania Bluetooth | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Menu główne | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>GNSS Utilities z **Time zone** i **Units** | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
+| <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced z **Comment** | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Aktualizacja firmware'u** | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Zegar i pogoda, **imperialne** |
 | <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperialne** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperialne** | | |
 
 Obrazki rysuje [test/screens](test/screens) kodem rysującym samego firmware'u; znaki i pozycje są zmyślone.
-Ekran Messages: 8 wierszy = 4 najnowsze wiadomości, `>` wysłana, `<` odebrana, potem godzina i stan (`2/4` =
-drugie nadanie, `ok` = potwierdzona, `rej` = odrzucona, `fail` = brak odpowiedzi); przycisk dotykowy pokazuje
-starsze. Ekran Circles: puste kwadraty to stacje poza największym okręgiem.
+
+- Stan GNSS: dla każdego systemu fix oraz satelity użyte / śledzone / widoczne; pasek u góry pokazuje to samo
+  dla wszystkich systemów razem.
+- Messages: `>` wysłana, `<` odebrana, potem godzina i stan (`2/4` = drugie nadanie, `ok` = potwierdzona,
+  `rej` = odrzucona, `fail` = brak odpowiedzi). Pasek z prawej pojawia się, gdy jest więcej stron.
+- Circles: puste kwadraty to stacje poza największym okręgiem.
+
+## Przyciski
+
+T-Echo ma przycisk dotykowy na górze, przycisk w lewym dolnym rogu i reset w lewym górnym.
+
+- **Przycisk dotykowy**: podświetlenie na 3 sekundy i odświeżenie ekranu. Na ekranie *odebranych ramek* pokazuje
+  następną ramkę, na *Messages* następną stronę starszych wiadomości (po ostatniej znów najnowsze).
+- **Przycisk w lewym dolnym rogu**: krótko = następny ekran, długo = menu.
+- **Przytrzymany dotykowy + dolny**: odbiornik i tracker po kolei: wyłączone → odbiornik → odbiornik i tracker
+  → tracker → wyłączone.
+- **W menu**: dotykowy przechodzi do następnej pozycji, dolny ją wybiera (przełącza, otwiera podmenu `>` albo
+  wraca `<<<`). Zmiany działają od razu.
 
 ## Konfigurator WWW
 
@@ -81,8 +115,7 @@ starsze. Ekran Circles: puste kwadraty to stacje poza największym okręgiem.
 1. **Sparuj raz** (zapis ustawień wymaga sparowanego połączenia; T-Echo pokazuje 6-cyfrowy PIN):
    - Windows: *Ustawienia → Bluetooth i urządzenia → Dodaj urządzenie → Bluetooth → „T-Echo …”* i wpisz PIN.
    - Android: telefon zapyta o PIN przy pierwszym odczycie ustawień.
-2. Otwórz <https://sp9tkn.github.io/t-echo-lora-aprs/> w Chrome lub Edge (albo na PC lokalny plik
-   `docs/index.html`; na Androidzie strona musi być z adresu https). Na iPhonie: przeglądarka Bluefy.
+2. Otwórz <https://sp9tkn.github.io/t-echo-lora-aprs/> w Chrome lub Edge. Na iPhonie: przeglądarka Bluefy.
 3. Kliknij **Connect to T-Echo**. Pasek postępu pokazuje każdy krok; wszystkie ustawienia czytają się same.
 4. **Offline:** zainstaluj stronę jako aplikację – Android: menu Chrome ⋮ → *Zainstaluj aplikację*; PC: ikona
    instalacji w pasku adresu; albo przycisk w *Help → Offline use*. Zainstalowana aplikacja działa bez internetu,
@@ -92,15 +125,22 @@ starsze. Ekran Circles: puste kwadraty to stacje poza największym okręgiem.
 
 ## Instalacja
 
-Pobierz pliki UF2 z [Releases](https://github.com/SP9TKN/t-echo-lora-aprs/releases) (albo w konfiguratorze,
-zakładka *Firmware*) i uruchom bootloader T-Echo: dwa szybkie wciśnięcia resetu albo, gdy ten firmware już
-działa, *Restart into bootloader* w konfiguratorze. Pojawi się dysk *TECHOBOOT*; skopiuj na niego plik:
+> [!IMPORTANT]
+> Przed pierwszą instalacją skopiuj `CURRENT.UF2` z dysku TECHOBOOT: bez niego nie wrócisz do Meshtastic ani
+> SoftRF. Bez kopii jest bardziej złożona
+> [procedura ratunkowa](https://github.com/cfr34k/t-echo-lora-aprs/issues/30#issuecomment-3091227024).
 
-- `t-echo-lora-aprs-with-sd-….uf2` przy pierwszej instalacji (z SoftDevice S140 7.2.0),
-- `t-echo-lora-aprs-….uf2` przy aktualizacji tego albo oryginalnego firmware'u v1.x.
-
-**Najpierw zrób kopię `CURRENT.UF2` z dysku TECHOBOOT.** Ustawienia (znak, komentarz, częstotliwość,
-kalibracja, …) zostają: leżą w obszarze flash, którego bootloader nie rusza.
+1. Pobierz plik UF2 z [Releases](https://github.com/SP9TKN/t-echo-lora-aprs/releases) albo w konfiguratorze,
+   zakładka *Firmware*.
+2. Uruchom bootloader: podłącz T-Echo kablem USB-C i wciśnij 2× szybko reset albo, gdy ten firmware już działa,
+   użyj *Restart into bootloader* w konfiguratorze. Pojawi się dysk *TECHOBOOT*.
+3. Skopiuj na niego plik:
+   - `t-echo-lora-aprs-with-sd-….uf2` przy pierwszej instalacji, także z Meshtastic albo SoftRF
+     (z SoftDevice S140 7.2.0),
+   - `t-echo-lora-aprs-….uf2` przy aktualizacji tego albo oryginalnego firmware'u v1.x.
+4. T-Echo wgra plik i uruchomi się ponownie. Ustawienia, kalibracja i wiadomości zostają: leżą w obszarach flasha,
+   których bootloader nie rusza.
+5. Po pierwszej instalacji ustaw znak (konfigurator); bez znaku T-Echo nie nadaje.
 
 ## Budowanie
 
@@ -108,16 +148,33 @@ kalibracja, …) zostają: leżą w obszarze flash, którego bootloader nie rusz
   9.3.1, make z MSYS2 i Python; szczegóły w komentarzach skryptu). Nowsze GCC wywalają się na ostrzeżeniach
   w nRF5 SDK.
 - Linux albo macOS: `GNU_INSTALL_ROOT=<xPack arm-none-eabi-gcc 9.3.1>/bin/ tools/build_release.sh` (te same
-  pliki co skrypt dla Windows) albo jak w oryginalnej dokumentacji w [README.md](README.md).
-- Testy: `make -C test/host` – wiadomości (także zapis i odtwarzanie), kalibracja i model nagrzewania, strefy
-  czasowe (porównane z bazą IANA) i obliczenia kalibracji w konfiguratorze (potrzebny kompilator C, Python 3
-  i Node.js).
+  pliki co skrypt dla Windows). Samo `make` buduje pliki ELF i HEX do wgrania przez SWD.
+- Testy: `make -C test/host` – wiadomości, dziennik wiadomości we flashu (symulowany, z zanikami zasilania
+  i pełnymi stronami), kalibracja i model nagrzewania, strefy czasowe (porównane z bazą IANA) i obliczenia
+  kalibracji w konfiguratorze (potrzebny kompilator C, Python 3 i Node.js).
 - Obrazki ekranów: `cd test/screens && make && mkdir -p out/raw && ./render_screens out` (potrzebny zlib).
-- GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) przy każdym wypchnięciu buduje
-  firmware i stronę offline oraz uruchamia wszystkie testy, łącznie z autotestem konfiguratora.
 
 Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x0E i 0x20–0x25) jest opisany w [README.md](README.md)
 i [src/settings.h](src/settings.h).
+
+## Sprzęt i zastrzeżenie
+
+Obsługiwane: nRF52840, e-papier GDEH0154D67 (kontroler SSD1681), moduł GNSS L76K, LoRa SX1262. Jak ostrzega autor
+oryginału, na T-Echo w innej wersji sprzętu (inne piny, zasilanie albo moduły) firmware może nie działać, a nawet
+uszkodzić urządzenie: porównaj `config/pinout.h` ze swoim egzemplarzem. Używasz na własną odpowiedzialność.
+
+## Częste pytania
+
+**Jak wrócić do innego albo oryginalnego firmware'u?** Najpierw wgraj swoją kopię `CURRENT.UF2`: przywraca flash
+w stanie z fabryki. Bez kopii możesz spróbować tej, którą autor oryginału zrobił ze swojego egzemplarza
+([komentarz](https://github.com/cfr34k/t-echo-lora-aprs/issues/7#issuecomment-1387688548)), bez gwarancji. Jeśli
+T-Echo dalej nie startuje, bootloader można wgrać ponownie przez SWD
+([dokumentacja LilyGO](https://github.com/Xinyuan-LilyGO/T-Echo/blob/b3cd375f9056c6063ee4acac5048fab0455e0566/bootloader/README.MD)).
+
+**T-Echo odrzuca połączenia Bluetooth.** Klucze parowania się nie zgadzają. Usuń T-Echo z listy urządzeń
+Bluetooth w telefonie albo komputerze i połącz się ponownie. Jeśli to nie pomoże, skasuj klucze w T-Echo: wciśnij
+reset, a gdy ekran startowy zamiga, przytrzymaj dolny przycisk, aż pojawi się menu. Wszystkie inne urządzenia
+trzeba wtedy sparować od nowa.
 
 ## Licencja
 

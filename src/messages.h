@@ -24,8 +24,10 @@
  * APRS text messages: receive messages addressed to this station (and
  * acknowledge them), send messages with retries until they are acknowledged.
  *
- * The MESSAGES_SAVED newest messages can be saved in flash with
- * messages_serialize() and restored after a restart with messages_restore().
+ * All stored messages are kept in a log in flash (msglog.c) and restored after
+ * a restart. messages_serialize()/messages_restore() is the older format
+ * (8 messages in one settings record); it is still read once to take over
+ * the messages saved by earlier firmware.
  */
 
 #ifndef MESSAGES_H
@@ -39,7 +41,7 @@
 #define MESSAGES_TEXT_MAX      67   // APRS limit for the message text
 #define MESSAGES_CALL_MAX       9   // addressee field width
 #define MESSAGES_NO_MAX         5   // message number length
-#define MESSAGES_STORE         16   // stored messages, both directions
+#define MESSAGES_STORE        100   // stored messages, both directions (all kept in the flash log)
 #define MESSAGES_MAX_PENDING    4   // outgoing messages waiting for an ack
 #define MESSAGES_TX_TRIES       4   // transmissions per outgoing message
 #define MESSAGES_SAVED          8   // newest messages kept in flash (survive a restart)
@@ -78,6 +80,12 @@ typedef struct {
 	uint64_t next_ms;    /**< outgoing: next transmission; incoming: ack time */
 	uint64_t last_ack_ms;
 	bool     ack_due;    /**< incoming: an ack still has to be transmitted */
+
+	// flash log (msglog.c)
+	bool     stored;       /**< a full record of this message is in the log */
+	uint8_t  stored_page;  /**< log page of that record */
+	uint8_t  stored_state; /**< state and tries in the newest record (messages_persist_state()) */
+	uint8_t  stored_tries;
 } message_t;
 
 /** Interface to the rest of the firmware (replaceable in tests). */
@@ -142,5 +150,27 @@ size_t messages_serialize(uint8_t *buf, size_t buf_len);
  * messages_init(). Up to 3 trailing bytes (flash padding) are ignored.
  * @returns false if the data is invalid (then nothing is restored). */
 bool messages_restore(const uint8_t *data, size_t len);
+
+/**@brief State and tries as kept in the flash log: a message still waiting for
+ * an ack is kept as "no ack" after all tries (its retries are not resumed after
+ * a restart), so the retries do not need flash writes. */
+void messages_persist_state(const message_t *m, uint8_t *p_state, uint8_t *p_tries);
+
+/**@brief Oldest message whose current state is not in the flash log yet.
+ * *p_full (may be NULL): a full record is needed, else a state update.
+ * @returns NULL if everything is saved. */
+const message_t *messages_next_unsaved(bool *p_full);
+
+/**@brief A record of message `seq` with this state was written to log page `page`. */
+void messages_mark_saved(uint32_t seq, bool full, uint8_t page, uint8_t state, uint8_t tries);
+
+/**@brief Log page `page` is going to be erased: messages whose full record is
+ * there are written again. */
+void messages_log_page_erased(uint8_t page);
+
+/**@brief Replay of the flash log at startup, oldest record first (after
+ * messages_init()). A message with a known seq is replaced, not added. */
+void messages_load(const message_t *m, uint8_t page);
+void messages_load_state(uint32_t seq, uint8_t state, uint8_t tries);
 
 #endif // MESSAGES_H

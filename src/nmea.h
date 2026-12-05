@@ -83,9 +83,11 @@ typedef struct
 
 	nmea_sat_info_t sat_info_gps[NMEA_NUM_SAT_INFO];
 	nmea_sat_info_t sat_info_glonass[NMEA_NUM_SAT_INFO];
+	nmea_sat_info_t sat_info_beidou[NMEA_NUM_SAT_INFO];
 
 	uint8_t sat_info_count_gps;
 	uint8_t sat_info_count_glonass;
+	uint8_t sat_info_count_beidou;
 
 	float pdop;
 	float hdop;

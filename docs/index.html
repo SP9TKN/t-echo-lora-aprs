@@ -251,7 +251,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
   <div class="card">
     <div class="livehead"><h2>Messages in the T-Echo</h2><span id="msgState" class="pill">not connected</span></div>
     <div class="msgs" id="msgList"><p class="empty-msg">Connect to the T-Echo to see its messages.</p></div>
-    <p class="hint">The T-Echo keeps the 16 newest messages; the 8 newest also survive a reset or switching off (newer firmware). Messages arrive only while its receiver is on.</p>
+    <p class="hint">The T-Echo keeps the 100 newest messages, also after a reset or switching off (newer firmware; older firmware: 16, of them 8 after a restart). The page shows the newest 20, older ones on request. Messages arrive only while its receiver is on.</p>
   </div>
   <div class="card">
     <h2>New message</h2>
@@ -372,7 +372,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <p>The button that switches the screens now also shows <b>Circles</b> and <b>Messages</b> after the clock screen.</p>
     <ul>
       <li><b>Circles:</b> your position in the middle, north up, rings at the distances set under Settings → Circles screen (the largest ring sets the scale, the radii are shown top left). Stations the T-Echo heard (receiver on) appear as dots with their callsign; stations beyond the scale sit at the edge as hollow squares. Bottom left: your speed; bottom right: your heading as an arrow and in degrees (shown above walking speed). While the GNSS is on, the screen is refreshed every 15 s, and earlier when the heading changes by 15° or the speed by 3 km/h, at most every 10 s (each e-paper refresh costs energy).</li>
-      <li><b>Messages:</b> 8 lines = the 4 newest messages, two lines each. Line 1: “&gt;” sent or “&lt;” received, the callsign, the time and for sent messages the state (2/4 = second try, ok = confirmed, rej = rejected, fail = no answer). Line 2: the text, shortened if needed. The touch button shows the next 4 older messages. A new message for you switches to this screen by itself.</li>
+      <li><b>Messages:</b> 8 lines = the 4 newest messages, two lines each. Line 1: “&gt;” sent or “&lt;” received, the callsign, the time and for sent messages the state (2/4 = second try, ok = confirmed, rej = rejected, fail = no answer). Line 2: the text, shortened if needed. The touch button shows the next 4 older messages (up to 100); the bar at the right edge shows where you are. A new message for you switches to this screen by itself.</li>
     </ul>
     <h3>How to take calibration measurements</h3>
     <ol>
@@ -666,7 +666,7 @@ async function readAll(steps){
   }
   S.dev=d;fillForm(d);
   updateButtons();renderLive();renderCalCaps();
-  MSG.changes=-1;if(curTab==='msg'){renderMsgs();msgStart();}
+  MSG.changes=-1;MSG.list=[];MSG.count=0;MSG.limit=20;if(curTab==='msg'){renderMsgs();msgStart();}
   renderFw();
 }
 
@@ -965,7 +965,7 @@ function renderLive(){
 }
 
 /* ---------- APRS messages (virtual settings 0x21..0x23, src/settings.h) ---------- */
-const MSG={changes:-1,list:[],timer:null,rx:false,hold:false,own:true,pending:0};
+const MSG={changes:-1,list:[],count:0,limit:20,timer:null,rx:false,hold:false,own:true,pending:0};
 function parseMsgEntry(b){
   const dv=new DataView(b.buffer,b.byteOffset,b.byteLength);
   const e={count:b[0],index:b[1],seq:dv.getUint32(2,true),dir:b[6],state:b[7],tries:b[8],timeValid:!!(b[9]&1),time:dv.getUint32(10,true)};
@@ -982,15 +982,39 @@ async function msgPoll(force){
   const s=await selRead(ID.msgs);if(!s||s.length<7) return;
   const changes=new DataView(s.buffer,s.byteOffset,s.byteLength).getUint32(2,true);
   MSG.rx=!!(s[6]&1);MSG.hold=!!(s[6]&2);MSG.own=!!(s[6]&4);MSG.pending=s[1];
-  if(force||changes!==MSG.changes){const list=[];for(let i=0;i<s[0];i++){const e=await msgEntry(i);if(e)list.push(e);}MSG.list=list;MSG.changes=changes;}
+  const count=s[0];
+  if(force||changes!==MSG.changes||count!==MSG.count){
+    let list=MSG.list,found=false;
+    const top=list.length?list[0].seq:null,fresh=[];
+    // new messages come in at index 0: read until the newest one already shown
+    if(!force&&top!==null){
+      for(let i=0;i<count&&i<MSG.limit;i++){const e=await msgEntry(i);if(!e)break;if(e.seq===top){found=true;list[0]=e;break;}fresh.push(e);}
+    }
+    if(!found){
+      // first read, or more new messages than shown: the newest MSG.limit
+      list=[];for(let i=0;i<Math.min(count,MSG.limit);i++){const e=await msgEntry(i);if(e)list.push(e);}
+    }else{
+      list=fresh.concat(list).slice(0,count);
+      // messages still waiting for a confirmation may have changed (their index moved by the new ones)
+      for(let k=fresh.length+1;k<list.length;k++){if(list[k].dir===1&&list[k].state===1){const e=await msgEntry(k);if(e&&e.seq===list[k].seq)list[k]=e;}}
+      MSG.limit=Math.max(MSG.limit,list.length);
+    }
+    MSG.list=list;MSG.changes=changes;MSG.count=count;
+  }
   renderMsgs();
+}
+async function msgOlder(){
+  if(!connected()) return;
+  const from=MSG.list.length,to=Math.min(MSG.count,from+20),more=[];
+  for(let i=from;i<to;i++){const e=await msgEntry(i);if(e)more.push(e);}
+  MSG.list=MSG.list.concat(more);MSG.limit=Math.max(20,MSG.list.length);renderMsgs(true);
 }
 function msgStart(){if(MSG.timer||!connected()||!(S.caps&CAP.msg))return;gq(()=>msgPoll(true)).catch(e=>log('Messages: '+e.message));
   MSG.timer=setInterval(()=>{if(connected()&&!S.busy)gq(()=>msgPoll(false)).catch(e=>log('Messages: '+e.message));},3000);}
 function msgStop(){clearInterval(MSG.timer);MSG.timer=null;}
 function fmtMsgTime(e){return e.timeValid?new Date(e.time*1000).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):e.time===0xFFFFFFFF?'time unknown (from before a restart)':'time unknown (no GNSS time yet)';}
 function msgStateTxt(e){if(e.dir!==1)return '';return {1:`waiting for the confirmation (sent ${e.tries} of 4)`,2:'delivered, confirmed by the addressee',3:'rejected by the addressee',4:'no confirmation'}[e.state]||'';}
-function renderMsgs(){
+function renderMsgs(keepScroll){
   const c=connected(),ok=c&&!!(S.caps&CAP.msg),el=$('#msgList'),st=$('#msgState');
   $('#msgUnsup').hidden=!(c&&S.dev&&S.dev.auth&&!(S.caps&CAP.msg));
   if(!c){st.textContent='not connected';st.dataset.kind='';}
@@ -1000,9 +1024,11 @@ function renderMsgs(){
   if(!ok) el.innerHTML=`<p class="empty-msg">${c?'This firmware has no messages.':'Connect to the T-Echo to see its messages.'}</p>`;
   else if(!MSG.list.length) el.innerHTML=`<p class="empty-msg">No messages yet.${MSG.own?'':' Set your callsign first.'}</p>`;
   else{
-    el.innerHTML=MSG.list.slice().reverse().map(e=>{const out=e.dir===1,stt=msgStateTxt(e),kind=e.state===2?'ok':(e.state===3||e.state===4)?'err':'';
+    const older=MSG.count>MSG.list.length?`<p class="btns"><button class="btn ghost" id="btnMsgOlder" type="button">Show older messages (${MSG.count-MSG.list.length} more)</button></p>`:'';
+    el.innerHTML=older+MSG.list.slice().reverse().map(e=>{const out=e.dir===1,stt=msgStateTxt(e),kind=e.state===2?'ok':(e.state===3||e.state===4)?'err':'';
       return `<div class="mi${out?' out':''}"><div class="meta"><span>${out?'to':'from'} <b>${esc(e.peer)}</b></span><span>${esc(fmtMsgTime(e))}</span></div><div class="txt">${esc(e.text)}</div>${stt?`<div class="st ${kind}">${esc(stt)}</div>`:''}</div>`;}).join('');
-    el.scrollTop=el.scrollHeight;
+    if(older)$('#btnMsgOlder').onclick=()=>gq(()=>msgOlder()).catch(e=>log('Messages: '+e.message));
+    if(!keepScroll)el.scrollTop=el.scrollHeight;
   }
   updateButtons();
 }
@@ -1240,9 +1266,9 @@ function installMock(){
     if(id===13)return d.length===1&&d[0]<=1;
     return true;};
   const msgSummary=()=>{const b=new Uint8Array(8),dv=new DataView(b.buffer);b[0]=M.msgs.length;b[1]=M.msgs.filter(m=>m.dir===1&&m.state===1).length;dv.setUint32(2,M.changes,true);b[6]=(M.rx?1:0)|4;return b;};
-  const msgEnc=i=>{const m=M.msgs[i];if(!m)return null;const e=new TextEncoder(),parts=[m.peer,m.msgno,m.text].map(x=>e.encode(x+'\0')),len=14+parts.reduce((a,x)=>a+x.length,0),b=new Uint8Array(len),dv=new DataView(b.buffer);
+  const msgEnc=i=>{M.reads=(M.reads||0)+1;const m=M.msgs[i];if(!m)return null;const e=new TextEncoder(),parts=[m.peer,m.msgno,m.text].map(x=>e.encode(x+'\0')),len=14+parts.reduce((a,x)=>a+x.length,0),b=new Uint8Array(len),dv=new DataView(b.buffer);
     b[0]=M.msgs.length;b[1]=i;dv.setUint32(2,m.seq,true);b[6]=m.dir;b[7]=m.state;b[8]=m.tries;b[9]=1;dv.setUint32(10,m.time,true);let p=14;for(const x of parts){b.set(x,p);p+=x.length;}return b;};
-  M.inject=(from,text)=>{M.msgs.unshift({seq:++M.seq,dir:0,state:0,tries:0,time:Math.floor(Date.now()/1000),peer:from,msgno:'7',text});M.changes++;};
+  M.inject=(from,text)=>{M.msgs.unshift({seq:++M.seq,dir:0,state:0,tries:0,time:Math.floor(Date.now()/1000),peer:from,msgno:'7',text});M.msgs.length=Math.min(M.msgs.length,100);M.changes++;};
   const msgSend=d=>{const z=d.indexOf(0);if(z<1||z>9)return [false,1];const to=dec(d.slice(0,z)),text=dec(d.slice(z+1));
     if(!/^[A-Z0-9-]{1,9}$/.test(to))return [false,1];if(!text||text.length>67||/[|~{]/.test(text))return [false,2];if(M.msgs.filter(m=>m.dir===1&&m.state===1).length>=4)return [false,4];
     const m={seq:++M.seq,dir:1,state:1,tries:0,time:Math.floor(Date.now()/1000),peer:to,msgno:String(40+M.seq),text};M.msgs.unshift(m);M.changes++;if(!M.rx){M.rx=true;M.hold=true;}
@@ -1367,6 +1393,19 @@ async function selfTest(){
     setv('#msgTo','N0CALL-9');setv('#msgText','a|b{c');ok(await sendMsg()&&M.msgs[0].text==='abc','forbidden characters removed before sending');
     for(let i=0;i<3;i++){setv('#msgText','x'+i);await sendMsg();}
     setv('#msgText','too many');ok(!(await sendMsg())&&/4 messages/.test($('#msg').textContent),'5th waiting message refused: '+$('#msg').textContent);
+    // many messages: the newest 20, older ones on request, a new one is read alone
+    M.msgs=[];for(let i=0;i<45;i++)M.inject('N1CALL-'+(i%9),'bulk '+i);
+    await gq(()=>msgPoll(true));
+    ok(MSG.list.length===20&&MSG.list[0].text==='bulk 44'&&$('#btnMsgOlder')&&/25 more/.test($('#btnMsgOlder').textContent),'45 messages: newest 20 shown, 25 more on request');
+    await gq(()=>msgOlder());await gq(()=>msgOlder());
+    ok(MSG.list.length===45&&!$('#btnMsgOlder')&&MSG.list[44].text==='bulk 0','older messages loaded on request');
+    M.reads=0;M.inject('N2CALL','fresh one');await gq(()=>msgPoll(false));
+    ok(MSG.list[0].text==='fresh one'&&MSG.list.length===46&&M.reads<=3,'a new message is read alone ('+M.reads+' reads)');
+    M.msgs[3].dir=1;M.msgs[3].state=1;M.msgs[3].tries=1;await gq(()=>msgPoll(true));
+    M.reads=0;M.msgs[3].state=2;M.changes++;await gq(()=>msgPoll(false));
+    ok(MSG.list[3].state===2&&M.reads<=3,'confirmation of an older message updated ('+M.reads+' reads)');
+    for(let i=0;i<70;i++)M.inject('N3CALL','cap '+i);
+    ok(M.msgs.length===100,'mock keeps 100 like the T-Echo');
     showTab('kal');await sleep(400);
     ok(S.calOK&&!!S.live&&S.live.present,'live readout works');
     ok(S.live.age<15000&&/from \d+ s ago/.test($('#liveInfo').textContent)&&!/from \d{4,} s ago/.test($('#liveInfo').textContent),'readout age sensible: '+S.live.age+' ms');

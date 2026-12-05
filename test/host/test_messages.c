@@ -155,14 +155,17 @@ static void test_send_receive(void)
 	messages_send("N1A", "1", 5000000, &seq); messages_send("N1B", "2", 5000000, &seq); messages_send("N1C", "3", 5000000, &seq);
 	CHECK(messages_pending_count() == 4, "4 pending: %u", messages_pending_count());
 	CHECK(messages_send("N1D", "4", 5000000, &seq) == NRF_ERROR_NO_MEM, "5th rejected");
-	// the store wraps at 16, newest first
-	for(int i = 0; i < 20; i++) {
+	// the store wraps at MESSAGES_STORE, newest first
+	for(int i = 0; i < MESSAGES_STORE + 20; i++) {
 		char frame[64];
 		snprintf(frame, sizeof frame, "N8CALL-%d>APRS::N0CALL-7 :msg %d", i % 5, i);
-		rx(frame, 6000000 + i * 100000);
+		rx(frame, 6000000 + (uint64_t)i * 100000);
 	}
-	CHECK(messages_count() == 16 && strcmp(messages_get(0)->text, "msg 19") == 0 && strcmp(messages_get(15)->text, "msg 4") == 0,
-			"ring of 16: newest %s, oldest %s", messages_get(0)->text, messages_get(15)->text);
+	char oldest[16];
+	snprintf(oldest, sizeof oldest, "msg %d", 20);
+	CHECK(messages_count() == MESSAGES_STORE && strcmp(messages_get(0)->text, "msg 119") == 0
+			&& strcmp(messages_get(MESSAGES_STORE - 1)->text, oldest) == 0,
+			"ring of %d: newest %s, oldest %s", MESSAGES_STORE, messages_get(0)->text, messages_get(MESSAGES_STORE - 1)->text);
 	// message number wraps 999 -> 1
 	messages_init(&io, 998);
 	messages_send("N9CALL", "a", 0, &seq); CHECK(strcmp(messages_get(0)->msgno, "999") == 0, "999");

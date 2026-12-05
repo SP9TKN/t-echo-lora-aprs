@@ -104,6 +104,7 @@
 #include "wx_calib.h"
 #include "stations.h"
 #include "messages.h"
+#include "msglog.h"
 
 #include "aprs.h"
 
@@ -210,17 +211,15 @@ static bool m_store_owner_calib = false; // store the built-in calibration table
 
 static volatile bool m_messages_tick = false; // set once per second by m_messages_timer
 
-// saved messages (SETTINGS_ID_MESSAGES): written some seconds after a change, read at startup
-#define MESSAGES_SAVE_DELAY_MS  10000
-static uint8_t  m_msg_saved[MESSAGES_SAVE_MAX_LEN + 3];   // as in the flash
+// Messages are kept in the flash log (msglog.c). Firmware from before the log
+// saved up to 8 messages in the settings record SETTINGS_ID_MESSAGES: they are
+// taken over once and that record is deleted afterwards.
+static uint8_t  m_msg_saved[MESSAGES_SAVE_MAX_LEN + 3];   // the old record
 static size_t   m_msg_saved_len = 0;
-static uint8_t  m_msg_tmp[MESSAGES_SAVE_MAX_LEN + 3];
-static bool     m_msg_restore_pending = false; // read from the flash, restore after messages_init()
-static bool     m_msg_initialized = false;     // messages_init() done
-static bool     m_msg_store_ready = false;     // settings loaded: saving possible
-static uint32_t m_msg_checked_changes = 0;     // messages_change_count() at the last save check
-static uint32_t m_msg_seen_changes = 0;
-static uint64_t m_msg_change_time = 0;
+static bool     m_msg_restore_pending = false; // old record read, take it over after the log is loaded
+static bool     m_msg_initialized = false;     // messages_init() and msglog_init() done
+static bool     m_msg_old_record = false;      // the old record still has to be deleted
+static uint64_t m_shutdown_start = 0;          // shutdown: wait (up to 5 s) until the log is written
 static bool m_bootloader_requested = false;   // restart into the UF2 bootloader once the display shows the hint
 static uint64_t m_bootloader_request_time = 0;
 static bool m_msg_rx_hold = false;            // receiver switched on only to catch message acks
@@ -899,8 +898,9 @@ static void process_deferred_stores(void)
 }
 
 
-/* Saved messages: restore them once the flash is read and messages_init() is done
- * (the settings may be loaded before or after messages_init()). */
+/* Messages saved by earlier firmware in the settings record: take them over
+ * once the log is loaded (the settings may be read before or after that).
+ * They are written to the log and the old record is deleted afterwards. */
 static void messages_restore_saved(void)
 {
 	if(!m_msg_restore_pending || !m_msg_initialized) {
@@ -909,33 +909,9 @@ static void messages_restore_saved(void)
 
 	m_msg_restore_pending = false;
 	if(!messages_restore(m_msg_saved, m_msg_saved_len)) {
-		NRF_LOG_WARNING("saved messages are invalid and were ignored");
+		NRF_LOG_WARNING("old saved messages are invalid and were ignored");
 	}
-
-	// what the flash holds now, for the comparison in messages_save_if_changed()
-	m_msg_saved_len = messages_serialize(m_msg_saved, sizeof(m_msg_saved));
-	m_msg_checked_changes = messages_change_count();
-	m_msg_seen_changes = m_msg_checked_changes;
-}
-
-
-/* Write the newest messages to the flash if they differ from the saved ones
- * (a retry of a pending message changes nothing there).
- * Returns false if the write has to be tried again (settings busy). */
-static bool messages_save_if_changed(void)
-{
-	size_t len = messages_serialize(m_msg_tmp, sizeof(m_msg_tmp));
-	if(len == 0 || (len == m_msg_saved_len && memcmp(m_msg_tmp, m_msg_saved, len) == 0)) {
-		return true;
-	}
-
-	if(settings_write(SETTINGS_ID_MESSAGES, m_msg_tmp, len) != NRF_SUCCESS) {
-		return false;
-	}
-
-	memcpy(m_msg_saved, m_msg_tmp, len);
-	m_msg_saved_len = len;
-	return true;
+	m_msg_old_record = true;
 }
 
 
@@ -943,6 +919,7 @@ static bool messages_save_if_changed(void)
 static void process_messages(void)
 {
 	if((m_shutdown_flags & SHUTDOWN_FLAG_INITIATED) != 0) {
+		msglog_process(); // finish writing the log before switching off
 		return;
 	}
 
@@ -961,15 +938,13 @@ static void process_messages(void)
 		m_epaper_update_requested = true;
 	}
 
-	// save the messages once they did not change for MESSAGES_SAVE_DELAY_MS
-	uint32_t changes_now = messages_change_count();
-	if(m_msg_store_ready && changes_now != m_msg_checked_changes) {
-		uint64_t now = time_base_get();
-		if(changes_now != m_msg_seen_changes) {
-			m_msg_seen_changes = changes_now;
-			m_msg_change_time = now;
-		} else if(now - m_msg_change_time >= MESSAGES_SAVE_DELAY_MS && messages_save_if_changed()) {
-			m_msg_checked_changes = changes_now;
+	// new messages and final states into the flash log
+	msglog_process();
+
+	// the old settings record is deleted once its messages are in the log
+	if(m_msg_old_record && msglog_idle()) {
+		if(settings_write(SETTINGS_ID_MESSAGES, NULL, 0) == NRF_SUCCESS) {
+			m_msg_old_record = false;
 		}
 	}
 }
@@ -1949,13 +1924,13 @@ static void cb_settings(settings_evt_t evt, settings_id_t id)
 			}
 
 			{
+				// messages saved by earlier firmware (before the flash log)
 				size_t msg_len = sizeof(m_msg_saved);
 				if(settings_query(SETTINGS_ID_MESSAGES, m_msg_saved, &msg_len) == NRF_SUCCESS) {
 					m_msg_saved_len = msg_len;
 					m_msg_restore_pending = true;
 					messages_restore_saved();
 				}
-				m_msg_store_ready = true;
 			}
 
 			len = sizeof(buffer);
@@ -2124,13 +2099,9 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 			break;
 
 		case MENUSYSTEM_EVT_SHUTDOWN:
-			// keep the newest messages (written while the display is cleared)
-			if(m_msg_store_ready) {
-				messages_save_if_changed();
-			}
-
-			// initiate the shutdown
+			// initiate the shutdown (the message log is completed meanwhile, see process_messages())
 			m_shutdown_flags = SHUTDOWN_FLAG_INITIATED;
+			m_shutdown_start = time_base_get();
 
 			// clear the display
 			m_display_state = DISP_STATE_CLEAR;
@@ -2472,6 +2443,16 @@ int main(void)
 	menusystem_init(cb_menusystem);
 
 	messages_init(&m_messages_io, message_number_seed());
+
+	// the message log in flash: restores the messages kept before the restart
+	{
+		ret_code_t log_err = msglog_flash_init();
+		if(log_err == NRF_SUCCESS) {
+			msglog_init(&msglog_nrf_flash);
+		} else {
+			NRF_LOG_ERROR("message log not available: 0x%08x", log_err);
+		}
+	}
 	m_msg_initialized = true;
 	messages_restore_saved();
 
@@ -2529,8 +2510,9 @@ int main(void)
 			m_shutdown_flags |= SHUTDOWN_FLAG_DISPLAY_CLEARED;
 		}
 
-		// handle shutdown
-		if(m_shutdown_flags == SHUTDOWN_FLAG_ALL_SET) {
+		// handle shutdown (after the message log is written, at most 5 s)
+		if(m_shutdown_flags == SHUTDOWN_FLAG_ALL_SET
+				&& (msglog_idle() || time_base_get() - m_shutdown_start >= 5000)) {
 			sleep_mode_enter();
 		}
 

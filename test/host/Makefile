@@ -9,6 +9,8 @@
 #
 #   test_messages    src/messages.c, src/stations.c: APRS messages (send, ack,
 #                    retries, receive, saving/restoring), heard stations, rings
+#   test_msglog      src/msglog.c: message log in flash (simulated): restart,
+#                    ring of pages, power loss, damaged pages, old record
 #   test_wx_calib    src/wx_calib.c: BME280 correction table and heating model,
 #                    checked by check_wx_calib.py; the same vectors check the
 #                    calibration math of docs/index.html (check_page_math.js)
@@ -37,14 +39,18 @@ $(OUT):
 $(OUT)/test_messages: test_messages.c ../../src/messages.c ../../src/stations.c | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $^
 
+$(OUT)/test_msglog: test_msglog.c ../../src/msglog.c ../../src/messages.c | $(OUT)
+	$(CC) $(CFLAGS) -DMSGLOG_HOST_TEST -o $@ $^
+
 $(OUT)/test_wx_calib: test_wx_calib.c ../../src/wx_calib.c | $(OUT)
 	$(CC) $(CFLAGS) -DWX_CALIB_HOST_TEST -o $@ $^ -lm
 
 $(OUT)/test_wall_clock: test_wall_clock.c ../../src/wall_clock.c | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $^
 
-test: $(OUT)/test_messages $(OUT)/test_wx_calib $(OUT)/test_wall_clock
+test: $(OUT)/test_messages $(OUT)/test_msglog $(OUT)/test_wx_calib $(OUT)/test_wall_clock
 	$(OUT)/test_messages
+	$(OUT)/test_msglog
 	$(OUT)/test_wx_calib > $(OUT)/wx_calib.jsonl
 	$(PYTHON) check_wx_calib.py $(OUT)/wx_calib.jsonl $(OUT)/wx_calib_vectors.json
 	$(NODE) check_page_math.js ../../docs/index.html $(OUT)/wx_calib_vectors.json

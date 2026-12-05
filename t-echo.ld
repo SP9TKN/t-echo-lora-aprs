@@ -5,7 +5,7 @@ GROUP(-lgcc -lc -lnosys)
 
 MEMORY
 {
-  FLASH (rx) : ORIGIN = 0x27000, LENGTH = 0xd9000
+  FLASH (rx) : ORIGIN = 0x27000, LENGTH = 0xb1000  /* up to 0xd8000: message log (src/msglog.h) */
   RAM (rwx) :  ORIGIN = 0x20004260, LENGTH = 0x3bda0
 }
 

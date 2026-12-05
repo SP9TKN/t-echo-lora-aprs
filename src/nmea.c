@@ -474,14 +474,24 @@ ret_code_t nmea_parse(char *sentence, bool *position_updated, nmea_data_t *data)
 		if(fix_type >= 0) {
 			fix_info_to_data_struct(data, auto_mode, fix_type, pdop, hdop, vdop, used_sats, sys_id);
 		}
-	} else if(strcmp(token, "GPGSV") == 0 || strcmp(token, "GLGSV") == 0) {
-		// parse Satellites in View sentence for GPS and GLONASS
+	} else if(strcmp(token, "GPGSV") == 0 || strcmp(token, "GLGSV") == 0
+			|| strcmp(token, "GBGSV") == 0 || strcmp(token, "BDGSV") == 0) {
+		// parse Satellites in View sentence for GPS, GLONASS and BeiDou
 		size_t info_token_idx = 0;
 
-		bool is_gps = (token[1] == 'P');
+		nmea_sat_info_t *sat_list;
+		uint8_t         *sat_count;
 
-		nmea_sat_info_t *sat_list  = is_gps ? data->sat_info_gps          : data->sat_info_glonass;
-		uint8_t         *sat_count = is_gps ? &(data->sat_info_count_gps) : &(data->sat_info_count_glonass);
+		if(token[1] == 'P') {
+			sat_list  = data->sat_info_gps;
+			sat_count = &(data->sat_info_count_gps);
+		} else if(token[1] == 'L') {
+			sat_list  = data->sat_info_glonass;
+			sat_count = &(data->sat_info_count_glonass);
+		} else {
+			sat_list  = data->sat_info_beidou;
+			sat_count = &(data->sat_info_count_beidou);
+		}
 
 		uint8_t current_sentence = 0;
 		uint8_t sat_id = 0;

@@ -157,7 +157,12 @@ void cb_gps_reset_timer(void *p_context)
 
 				//static uint8_t cmd[] = "\r\n$PMTK103*30\r\n"; // cold boot (MTK version)
 				//static uint8_t cmd[] = "$PMTK314,0,1,0,1,1,1,0,0,0,0,0,0,0,0,0,0,0,0,0*28\r\n"; // set sentence interval config (MTK version)
-				static uint8_t cmd[] = "$PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0,,,,0*32\r\n"; // set sentence interval config (CASIC version)
+				// CASIC commands: sentence interval config, then the satellite systems
+				// (PCAS04: 1 GPS + 2 BeiDou + 4 GLONASS = 7; the module default uses
+				// GPS + GLONASS only). Not saved in the module: sent at every start.
+				static uint8_t cmd[] =
+					"$PCAS03,1,0,1,1,1,0,0,0,0,0,,,0,0,,,,0*32\r\n"
+					"$PCAS04,7*1E\r\n";
 
 				APP_ERROR_CHECK(nrfx_uarte_tx(&m_uarte, cmd, strlen((const char*)cmd)));
 

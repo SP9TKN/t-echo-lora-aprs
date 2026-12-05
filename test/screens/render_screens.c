@@ -239,6 +239,15 @@ static void setup(void)
 	m_nmea_data.speed_heading_valid = true;
 	m_nmea_data.fix_info[0] = (nmea_fix_info_t){NMEA_SYS_ID_GPS, NMEA_FIX_TYPE_3D, true, 7};
 	m_nmea_data.fix_info[1] = (nmea_fix_info_t){NMEA_SYS_ID_GLONASS, NMEA_FIX_TYPE_3D, true, 4};
+	m_nmea_data.fix_info[2] = (nmea_fix_info_t){NMEA_SYS_ID_BEIDOU, NMEA_FIX_TYPE_3D, true, 6};
+	{
+		static const int8_t bd_snr[] = {38, 35, 31, 29, 27, 24, -1, -1, -1};
+		for(unsigned i = 0; i < sizeof(bd_snr); i++) {
+			m_nmea_data.sat_info_beidou[i].sat_id = 19 + i;
+			m_nmea_data.sat_info_beidou[i].snr = bd_snr[i];
+		}
+		m_nmea_data.sat_info_count_beidou = sizeof(bd_snr);
+	}
 	static const int8_t gps_snr[] = {31, 28, 25, 22, 19, 35, 27, 0, -1, -1};
 	for(uint8_t i = 0; i < sizeof(gps_snr); i++) {
 		m_nmea_data.sat_info_gps[i].sat_id = 3 + 2 * i;
@@ -309,9 +318,24 @@ static void setup(void)
 				g_time_ms - st[i].age_min * 60000ULL);
 	}
 
-	// messages, oldest first
+	// messages, oldest first (10 messages = 3 pages: the scroll bar shows the position)
 	messages_init(&m_io, 41);
 	uint32_t seq;
+	{
+		static const char *older[] = {
+			"DG7XX-5>APLT00,WIDE1-1::N0CALL-7 :Morning, anyone on the summit?{3",
+			"DK5XX>APLT00,WIDE1-1::N0CALL-7 :Rain expected after 3 pm{4",
+			"DG7XX-5>APLT00,WIDE1-1::N0CALL-7 :Thanks, heading down{5",
+			"DK5XX>APLT00,WIDE1-1::N0CALL-7 :Repeater test, please ignore{6",
+			"DL3XX-10>APLT00,WIDE1-1::N0CALL-7 :Battery low, QRT soon{7",
+			"DO9XX-9>APLT00,WIDE1-1::N0CALL-7 :Back on the air{8",
+		};
+		for(unsigned i = 0; i < sizeof(older) / sizeof(older[0]); i++) {
+			g_unix = now - 7200 + i * 600;
+			rx_text(older[i]);
+			messages_loop(g_time_ms + 2000);
+		}
+	}
 	g_unix = now - 900;
 	rx_text("DL3XX-10>APLT00,WIDE1-1::N0CALL-7 :73 de DL3XX, see you on Sunday{12");
 	messages_loop(g_time_ms + 2000);

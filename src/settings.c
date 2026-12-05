@@ -259,7 +259,8 @@ ret_code_t settings_write(settings_id_t id, const uint8_t *data, size_t data_len
 		return NRF_ERROR_NO_MEM;
 	}
 
-	err_code = check_data_for_setting(id, data, data_len);
+	// data_len 0 deletes the record (below); only real data is checked
+	err_code = (data_len == 0) ? NRF_SUCCESS : check_data_for_setting(id, data, data_len);
 	if(err_code != NRF_SUCCESS) {
 		NRF_LOG_ERROR("data (or length) invalid for setting %d (%zd bytes)", id, data_len);
 		return err_code;
@@ -271,6 +272,10 @@ ret_code_t settings_write(settings_id_t id, const uint8_t *data, size_t data_len
 	record_exists = (err_code == NRF_SUCCESS);
 
 	NRF_LOG_INFO("record %04x exists? %d", id, record_exists);
+
+	if(!record_exists && data_len == 0) {
+		return NRF_SUCCESS; // nothing to delete
+	}
 
 	m_pending_id = id; // for completion check. Also marks the settings module as busy.
 

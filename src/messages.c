@@ -514,3 +514,119 @@ bool messages_restore(const uint8_t *data, size_t len)
 
 	return true;
 }
+
+
+void messages_persist_state(const message_t *m, uint8_t *p_state, uint8_t *p_tries)
+{
+	if(m->dir == MESSAGES_DIR_OUT && m->state == MESSAGES_STATE_PENDING) {
+		*p_state = MESSAGES_STATE_NO_ACK;
+		*p_tries = MESSAGES_TX_TRIES;
+	} else {
+		*p_state = m->state;
+		*p_tries = m->tries;
+	}
+}
+
+
+const message_t *messages_next_unsaved(bool *p_full)
+{
+	for(uint8_t i = m_count; i-- > 0; ) { // oldest first
+		const message_t *m = slot(i);
+		uint8_t state, tries;
+		messages_persist_state(m, &state, &tries);
+
+		if(!m->stored || state != m->stored_state || tries != m->stored_tries) {
+			if(p_full) {
+				*p_full = !m->stored;
+			}
+			return m;
+		}
+	}
+	return NULL;
+}
+
+
+static message_t *find_seq(uint32_t seq)
+{
+	for(uint8_t i = 0; i < m_count; i++) {
+		message_t *m = slot(i);
+		if(m->seq == seq) {
+			return m;
+		}
+	}
+	return NULL;
+}
+
+
+void messages_mark_saved(uint32_t seq, bool full, uint8_t page, uint8_t state, uint8_t tries)
+{
+	message_t *m = find_seq(seq);
+	if(!m) {
+		return; // dropped from the store meanwhile
+	}
+
+	if(full) {
+		m->stored = true;
+		m->stored_page = page;
+	}
+	m->stored_state = state;
+	m->stored_tries = tries;
+}
+
+
+void messages_log_page_erased(uint8_t page)
+{
+	for(uint8_t i = 0; i < m_count; i++) {
+		message_t *m = slot(i);
+		if(m->stored && m->stored_page == page) {
+			m->stored = false;
+		}
+	}
+}
+
+
+void messages_load(const message_t *src, uint8_t page)
+{
+	message_t *m = find_seq(src->seq);
+	if(!m) {
+		m = &m_store[m_head];
+		m_head = (m_head + 1) % MESSAGES_STORE;
+		if(m_count < MESSAGES_STORE) {
+			m_count++;
+		}
+	}
+
+	*m = *src;
+	if(m->dir == MESSAGES_DIR_OUT && m->state == MESSAGES_STATE_PENDING) {
+		m->state = MESSAGES_STATE_NO_ACK;
+	}
+	if(!m->time_valid) {
+		m->time = MESSAGES_TIME_UNKNOWN; // seconds since a start that is over
+	}
+	m->next_ms = 0;
+	m->last_ack_ms = 0;
+	m->ack_due = false;
+	m->stored = true;
+	m->stored_page = page;
+	m->stored_state = m->state;
+	m->stored_tries = m->tries;
+
+	if(m->seq > m_seq) {
+		m_seq = m->seq;
+	}
+}
+
+
+void messages_load_state(uint32_t seq, uint8_t state, uint8_t tries)
+{
+	message_t *m = find_seq(seq);
+	if(!m || m->dir != MESSAGES_DIR_OUT
+			|| state < MESSAGES_STATE_ACKED || state > MESSAGES_STATE_NO_ACK || tries > MESSAGES_TX_TRIES) {
+		return;
+	}
+
+	m->state = state;
+	m->tries = tries;
+	m->stored_state = state;
+	m->stored_tries = tries;
+}
