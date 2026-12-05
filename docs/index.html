@@ -1325,7 +1325,7 @@ async function selfTest(){
     M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;await gq(()=>readAll());ok(!$('#tz').disabled&&$('#tz').value==='60,1'&&!$('#cHeat').disabled,'new firmware: time zone from the T-Echo');
     // units
     ok($('#units').value==='0'&&!$('#units').disabled,'units: metric by default');
-    ok($('#btnInstall').hidden&&/file/.test($('#installState').textContent),'offline: no install button for a page from a file');
+    ok($('#btnInstall').hidden===!installEvt&&(location.protocol==='file:')===/opened from a file/.test($('#installState').textContent),'offline: install button and hint match where the page comes from ('+location.protocol+')');
     setv('#units','1');onFormInput();ok(await saveSettings()&&M.flash.get(13)[0]===1&&/no reset/.test($('#msg').textContent),'units imperial stored, no reset');
     setv('#units','0');onFormInput();ok(await saveSettings()&&M.flash.get(13)[0]===0,'back to metric');
     // firmware tab
