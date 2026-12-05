@@ -53,6 +53,16 @@ ret_code_t tracker_run(const nmea_data_t *data, aprs_args_t *args);
  */
 void tracker_force_tx(void);
 
+/**@brief Send a position report with the next fix (and the weather report, if it is on),
+ * without waiting for the interval ("send position now").
+ */
+void tracker_beacon_now(void);
+
+/**@brief Set when position reports are sent (SETTINGS_ID_BEACONING, see beacon.h).
+ * @returns false if the setting is invalid (the previous one stays).
+ */
+bool tracker_set_beaconing(const uint8_t *data, size_t len);
+
 /**@brief Get the value of the transmission counter.
  */
 uint32_t tracker_get_tx_counter(void);

@@ -480,7 +480,7 @@ static void put_f32(uint8_t *p, float v)
 /**@brief Send the latest raw and corrected BME280 values (see SETTINGS_VIRTUAL_ID_WX_LIVE). */
 static void notify_wx_live(void)
 {
-	uint8_t value[32];
+	uint8_t value[33];
 	memset(value, 0, sizeof(value));
 
 	// keep the values fresh while a client is watching (rate-limited, only if powered)
@@ -527,6 +527,8 @@ static void notify_wx_live(void)
 	}
 
 	memcpy(value + 28, &age_ms, sizeof(age_ms));
+
+	value[32] = SETTINGS_WX_LIVE_CAP2_BEACONING | SETTINGS_WX_LIVE_CAP2_APPLY_NOW | SETTINGS_WX_LIVE_CAP2_BEACON_NOW;
 
 	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
 			SETTINGS_VIRTUAL_ID_WX_LIVE, true, value, sizeof(value));
@@ -764,6 +766,16 @@ static void handle_virtual_setting_write(uint8_t id, const uint8_t *data, size_t
 					}
 				}
 				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, true, &taken, 1);
+			} else {
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, false, NULL, 0);
+			}
+			break;
+
+		case SETTINGS_VIRTUAL_ID_BEACON_NOW:
+			if(m_tracker_active) {
+				uint8_t queued = m_nmea_data.pos_valid ? 1 : 2; // 1: fix now, 2: waiting for a fix
+				tracker_beacon_now();
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, true, &queued, 1);
 			} else {
 				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, false, NULL, 0);
 			}
@@ -1067,7 +1079,33 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 
 							evt->params.setting.data[lastidx] = '\0';
 							evt->params.setting.data_len = lastidx + 1;
+							if(evt->params.setting.setting_id == SETTINGS_ID_COMMENT) {
+								aprs_set_comment((const char *)evt->params.setting.data);
+							}
 							err_code = NRF_SUCCESS;
+						}
+						break;
+
+					case SETTINGS_ID_APRS_FLAGS:
+						// apply immediately: packet options; "Keep GNSS powered" also switches the GNSS now
+						if(evt->params.setting.data_len != sizeof(uint32_t)) {
+							err_code = NRF_ERROR_INVALID_LENGTH;
+						} else {
+							uint32_t flags;
+							memcpy(&flags, evt->params.setting.data, sizeof(flags));
+							aprs_set_config_flags(flags);
+							m_gnss_keep_active = (flags & APRS_FLAG_STARTUP_GNSS_KEEP) != 0;
+							m_epaper_update_requested = true;
+							err_code = NRF_SUCCESS;
+						}
+						break;
+
+					case SETTINGS_ID_LORA_POWER:
+						// apply immediately (from the next transmission)
+						if(evt->params.setting.data_len != 1) {
+							err_code = NRF_ERROR_INVALID_LENGTH;
+						} else {
+							err_code = lora_set_power(evt->params.setting.data[0]);
 						}
 						break;
 
@@ -1103,6 +1141,15 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 						if(circles_set_setting(evt->params.setting.data, evt->params.setting.data_len)) {
 							err_code = NRF_SUCCESS;
 							m_epaper_update_requested = true;
+						} else {
+							err_code = NRF_ERROR_INVALID_DATA;
+						}
+						break;
+
+					case SETTINGS_ID_BEACONING:
+						// validate and apply immediately
+						if(tracker_set_beaconing(evt->params.setting.data, evt->params.setting.data_len)) {
+							err_code = NRF_SUCCESS;
 						} else {
 							err_code = NRF_ERROR_INVALID_DATA;
 						}
@@ -1963,6 +2010,13 @@ static void cb_settings(settings_evt_t evt, settings_id_t id)
 			if(err_code == NRF_SUCCESS) {
 				bool circles_ok = circles_set_setting(buffer, len);
 				NRF_LOG_INFO("Circles loaded: valid=%d", circles_ok);
+			}
+
+			len = sizeof(buffer);
+			err_code = settings_query(SETTINGS_ID_BEACONING, buffer, &len);
+			if(err_code == NRF_SUCCESS) {
+				bool beaconing_ok = tracker_set_beaconing(buffer, len);
+				NRF_LOG_INFO("Beaconing loaded: valid=%d", beaconing_ok);
 			}
 
 			len = sizeof(buffer);

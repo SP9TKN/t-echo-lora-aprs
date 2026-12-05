@@ -33,8 +33,9 @@ From the original firmware:
 New in this fork:
 
 - **Web configurator** ([docs/index.html](docs/index.html)): callsign, comment, symbol, LoRa radio with presets
-  (Poland, Europe, United Kingdom), packet options, comment interval, time zone, units, Circles screen. Saves only
-  what changed, reads it back to verify, and tells whether a reset is needed. Works from the hosted page, as an
+  (Poland, Europe, United Kingdom), packet options, position reports (SmartBeaconing), comment interval, time zone,
+  units, Circles screen. Saves only what changed, reads it back to verify; everything takes effect at once (older
+  firmware: the configurator says which settings need a reset). Works from the hosted page, as an
   installed app that also works offline (Android and PC), or as a single file attached to every release. The page
   loads nothing from other sites (the fonts come with it); only the Firmware tab asks GitHub for the latest release.
 - **Firmware updates** in the configurator (tab *Firmware*): version on the T-Echo and the latest release, download
@@ -71,6 +72,9 @@ New in this fork:
 - **Menu *Settings*** (formerly *GNSS Utilities*): Keep GNSS powered, cold restart, time zone, units and
   **Bluetooth on/off** (off: the T-Echo cannot be found, saves some energy and stays off after a restart). The
   menu scrolls when it has more entries than lines; *Info* shows the firmware and its build date on two lines.
+- **Position reports**: standard rules (as before), **SmartBeaconing** (interval by speed, reports on turns,
+  minimum distance, a report while standing still; presets for walking, bicycle and car after the CA2RXU tracker)
+  or a fixed interval, and the weather report interval (configurator, *Settings → Position reports*).
 - **Comment interval**: automatic (as before), in every frame or in every n-th frame
   (menu *APRS Config → Advanced → Comment*).
 - **Keep GNSS powered** is remembered after shutdown and reset.
@@ -157,13 +161,15 @@ The T-Echo has a touch button on the top, a push button at the bottom left and t
 | `0x0C` | Circles screen: number of rings, station age limit, ring radii in 0.1 km |
 | `0x0D` | units on the display: 0 metric, 1 imperial |
 | `0x0E` | messages saved by earlier firmware (internal: taken over once into the message log, then deleted) |
-| `0x20` (virtual) | live BME280 readout, firmware capabilities, warm-up level |
+| `0x0F` | position reports: standard, SmartBeaconing or fixed interval, weather report interval (format in [src/beacon.h](src/beacon.h)) |
+| `0x20` (virtual) | live BME280 readout, firmware capabilities (bytes 1 and 32), warm-up level |
 | `0x21` (virtual) | message list (select: summary, write index: one message, 0 = newest) |
 | `0x22` (virtual) | send a message (`ADDRESSEE\0text`) |
 | `0x23` (virtual) | receiver on/off |
 | `0x24` (virtual) | firmware version (select) |
 | `0x25` (virtual) | write `0x57`: restart into the UF2 bootloader |
 | `0x26` (virtual) | write a UNIX time (uint32): taken while the T-Echo has no GNSS time (answer 1 = taken) |
+| `0x27` (virtual) | write anything: send the position (and the weather report, if on) at once or with the next fix (answer 1 = now, 2 = waiting for a fix); error while the tracker is off |
 
 Details are in [src/settings.h](src/settings.h); the original interface is described in
 [doc/manual.adoc](doc/manual.adoc).

@@ -37,6 +37,7 @@ NRF_LOG_MODULE_REGISTER();
 #include "settings.h"
 #include "wx_calib.h"
 #include "messages.h"
+#include "beacon.h"
 
 #define SETTINGS_FDS_FILE_ID  0x0001
 
@@ -99,6 +100,7 @@ ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t 
 		12, // SETTINGS_ID_CIRCLES (CIRCLES_SETTING_LEN)
 		1, // SETTINGS_ID_UNITS
 		2, // SETTINGS_ID_MESSAGES
+		BEACON_CONFIG_MIN_LEN, // SETTINGS_ID_BEACONING
 	};
 
 	static const uint16_t LENGTH_MAX[SETTINGS_NUM_IDS] = {
@@ -117,6 +119,7 @@ ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t 
 		12, // SETTINGS_ID_CIRCLES (CIRCLES_SETTING_LEN)
 		1, // SETTINGS_ID_UNITS
 		MESSAGES_SAVE_MAX_LEN, // SETTINGS_ID_MESSAGES
+		BEACON_CONFIG_LEN, // SETTINGS_ID_BEACONING
 	};
 
 	uint16_t len_min = LENGTH_MIN[id];

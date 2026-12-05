@@ -16,6 +16,8 @@
 #                    calibration math of docs/index.html (check_page_math.js)
 #   test_wall_clock  src/wall_clock.c: time zones and EU daylight saving time,
 #                    checked by check_wall_clock.py against the IANA database
+#   test_beacon      src/beacon.c: when the tracker sends a position report
+#                    (standard rules, SmartBeaconing, fixed interval, setting)
 #
 # Copyright (c) 2026 SP9TKN, MIT license (see COPYING).
 
@@ -48,7 +50,10 @@ $(OUT)/test_wx_calib: test_wx_calib.c ../../src/wx_calib.c | $(OUT)
 $(OUT)/test_wall_clock: test_wall_clock.c ../../src/wall_clock.c | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $^
 
-test: $(OUT)/test_messages $(OUT)/test_msglog $(OUT)/test_wx_calib $(OUT)/test_wall_clock
+$(OUT)/test_beacon: test_beacon.c ../../src/beacon.c ../../src/utils.c | $(OUT)
+	$(CC) $(CFLAGS) -o $@ $^ -lm
+
+test: $(OUT)/test_messages $(OUT)/test_msglog $(OUT)/test_wx_calib $(OUT)/test_wall_clock $(OUT)/test_beacon
 	$(OUT)/test_messages
 	$(OUT)/test_msglog
 	$(OUT)/test_wx_calib > $(OUT)/wx_calib.jsonl
@@ -56,6 +61,7 @@ test: $(OUT)/test_messages $(OUT)/test_msglog $(OUT)/test_wx_calib $(OUT)/test_w
 	$(NODE) check_page_math.js ../../docs/index.html $(OUT)/wx_calib_vectors.json
 	$(OUT)/test_wall_clock > $(OUT)/wall_clock.txt
 	$(PYTHON) check_wall_clock.py $(OUT)/wall_clock.txt
+	$(OUT)/test_beacon
 
 clean:
 	rm -rf $(OUT)

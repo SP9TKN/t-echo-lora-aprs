@@ -35,8 +35,8 @@ Nowe w tym forku:
 
 - **Konfigurator WWW** ([docs/index.html](docs/index.html)): znak, komentarz, symbol, radio LoRa z presetami
   (Polska, Europa, Wielka Brytania), opcje ramki, co ile ramek komentarz, strefa czasowa, jednostki, ekran
-  Circles. Zapisuje tylko to, co się zmieniło, odczytuje z powrotem do sprawdzenia i mówi, czy potrzebny jest
-  reset. Działa ze strony w sieci, jako zainstalowana aplikacja, także offline (Android i PC), albo jako jeden
+  Circles, wysyłanie pozycji (SmartBeaconing). Zapisuje tylko to, co się zmieniło, odczytuje z powrotem do
+  sprawdzenia; wszystko działa od razu (przy starszym firmware konfigurator mówi, co wymaga resetu). Działa ze strony w sieci, jako zainstalowana aplikacja, także offline (Android i PC), albo jako jeden
   plik dołączany do każdego wydania. Strona nie pobiera niczego z innych serwisów (czcionki są w niej); tylko
   zakładka Firmware pyta GitHuba o najnowsze wydanie.
 - **Aktualizacja firmware'u** w konfiguratorze (zakładka *Firmware*): wersja na T-Echo i najnowsze wydanie,
@@ -74,6 +74,9 @@ Nowe w tym forku:
   jednostki i **Bluetooth wł./wył.** (wyłączony: T-Echo nie jest widoczne, oszczędza trochę energii i zostaje
   wyłączone po restarcie). Menu przewija się, gdy ma więcej pozycji niż wierszy; *Info* pokazuje firmware i datę
   kompilacji w dwóch wierszach.
+- **Wysyłanie pozycji**: zasady standardowe (jak dotąd), **SmartBeaconing** (odstęp zależny od prędkości, ramka na
+  zakręcie, minimalny dystans, ramka na postoju; zestawy dla pieszego, roweru i samochodu wzorowane na trackerze
+  CA2RXU) albo stały odstęp, oraz co ile minut raport pogodowy (konfigurator, *Settings → Position reports*).
 - **Co ile ramek komentarz**: automatycznie (jak dotąd), w każdej ramce albo w co n-tej
   (menu *APRS Config → Advanced → Comment*).
 - **Keep GNSS powered** jest pamiętane po wyłączeniu i resecie.

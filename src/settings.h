@@ -58,6 +58,7 @@ typedef enum
 	SETTINGS_ID_CIRCLES          = 0x000C, // rings of the "Circles" screen, see stations.h
 	SETTINGS_ID_UNITS            = 0x000D, // uint8: units on the display, 0 metric, 1 imperial (display.h)
 	SETTINGS_ID_MESSAGES         = 0x000E, // newest APRS messages, see messages.h (internal, not accessible via BLE)
+	SETTINGS_ID_BEACONING        = 0x000F, // when position and weather reports are sent, see beacon.h
 
 	SETTINGS_NUM_IDS
 } settings_id_t;
@@ -73,6 +74,7 @@ typedef enum
  *   [4..15]  float raw temperature [degC], raw humidity [%rH], raw pressure [hPa]
  *   [16..27] float corrected temperature, humidity, pressure
  *   [28..31] uint32 age of the readout [ms] (0xFFFFFFFF if none)
+ *   [32]    more firmware capabilities, see SETTINGS_WX_LIVE_CAP2_* (missing in older firmware)
  */
 #define SETTINGS_VIRTUAL_ID_WX_LIVE  0x20
 
@@ -86,6 +88,11 @@ typedef enum
 #define SETTINGS_WX_LIVE_CAP_CIRCLES    0x20 // SETTINGS_ID_CIRCLES and the "Circles" screen
 #define SETTINGS_WX_LIVE_CAP_UNITS      0x40 // SETTINGS_ID_UNITS
 #define SETTINGS_WX_LIVE_CAP_FIRMWARE   0x80 // firmware version and restart into the bootloader (0x24, 0x25)
+
+/** Capability bits in byte 32 of the SETTINGS_VIRTUAL_ID_WX_LIVE response. */
+#define SETTINGS_WX_LIVE_CAP2_BEACONING 0x01 // SETTINGS_ID_BEACONING
+#define SETTINGS_WX_LIVE_CAP2_APPLY_NOW 0x02 // LoRa power, APRS flags and an empty comment take effect without a restart
+#define SETTINGS_WX_LIVE_CAP2_BEACON_NOW 0x04 // SETTINGS_VIRTUAL_ID_BEACON_NOW
 
 /**@brief APRS messages over the BLE settings interface.
  *
@@ -122,6 +129,13 @@ typedef enum
  * It is taken only while the T-Echo has no time from the GNSS yet (answer [1]:
  * taken, [0]: GNSS time kept). The web configurator sends it after connecting. */
 #define SETTINGS_VIRTUAL_ID_SET_TIME      0x26
+
+/**@brief Send the position now: write anything to SETTINGS_VIRTUAL_ID_BEACON_NOW. The tracker sends a
+ * position report (and the weather report, if it is on) with the next GNSS fix, without waiting for the
+ * interval. Answer [1] = the GNSS has a fix, it goes out now; [2] = waiting for a fix; an error while the
+ * tracker is off.
+ */
+#define SETTINGS_VIRTUAL_ID_BEACON_NOW    0x27
 
 /**@brief Events sent via the callback function.
  */

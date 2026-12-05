@@ -34,37 +34,20 @@ NRF_LOG_MODULE_REGISTER();
 #include "time_base.h"
 #include "utils.h"
 
+#include "beacon.h"
 #include "tracker.h"
-
-// ignore heading changes below this speed
-#define HEADING_CHECK_MIN_SPEED   1.0f // meters per second
-
-// transmit a position report if heading has changed by more than this angle
-// (positive or negative)
-#define MAX_HEADING_DELTA_DEG    30.0f // degrees
 
 // minimum time between two transmissions
 #define MIN_TX_INTERVAL_MS      15000 // milliseconds
 
-// force the transmission of a position report after this amount of time after
-// the last position report, even if heading and location have not changed
-#define MAX_POS_INTERVAL_MS   1800000 // milliseconds
-
-// interval between two weather reports
-#define WX_INTERVAL_MS         300000 // milliseconds
-
-// transmit a position report when the distance from the last report’s location
-// is greater than this value
-#define MAX_DISTANCE_M         2000 // meters
-
-static float m_last_tx_heading = 0.0f;
-
-static float m_last_tx_lat = 0.0f;
-static float m_last_tx_lon = 0.0f;
+// when a position report is due: see beacon.h (standard rules, SmartBeaconing
+// or a fixed interval, set with SETTINGS_ID_BEACONING)
+static beacon_config_t m_beacon_cfg;
+static beacon_state_t  m_beacon;
 
 static uint64_t m_last_tx_time = 0;
-static uint64_t m_last_pos_time = 0;
 static uint64_t m_last_wx_time = 0;
+static bool     m_force_wx = false; // "send position now": the weather report goes out too
 
 static uint32_t m_tx_counter = 0;
 
@@ -73,15 +56,28 @@ static tracker_callback m_callback;
 ret_code_t tracker_init(tracker_callback callback)
 {
 	m_callback = callback;
+	beacon_config_default(&m_beacon_cfg);
 
 	return NRF_SUCCESS;
 }
 
 
+bool tracker_set_beaconing(const uint8_t *data, size_t len)
+{
+	beacon_config_t cfg;
+
+	if(!beacon_config_decode(&cfg, data, len)) {
+		return false;
+	}
+
+	m_beacon_cfg = cfg;
+	NRF_LOG_INFO("beaconing: mode %d, weather every %d min", cfg.mode, cfg.wx_interval_min);
+	return true;
+}
+
+
 ret_code_t tracker_run(const nmea_data_t *data, aprs_args_t *args)
 {
-	bool do_tx = false;
-
 	uint8_t message[APRS_MAX_FRAME_LEN];
 	size_t  frame_len;
 
@@ -93,7 +89,7 @@ ret_code_t tracker_run(const nmea_data_t *data, aprs_args_t *args)
 	}
 
 	// weather packet handling
-	if(args->transmit_env_data && ((now - m_last_wx_time) >= WX_INTERVAL_MS)) {
+	if(args->transmit_env_data && (m_force_wx || (now - m_last_wx_time) >= beacon_wx_interval_ms(&m_beacon_cfg))) {
 		NRF_LOG_INFO("transmitting WX data");
 		frame_len = aprs_build_frame(message, args, APRS_PACKET_TYPE_WX);
 
@@ -105,6 +101,7 @@ ret_code_t tracker_run(const nmea_data_t *data, aprs_args_t *args)
 
 			m_last_tx_time = now;
 			m_last_wx_time = now;
+			m_force_wx = false;
 
 			m_callback(TRACKER_EVT_TRANSMISSION_STARTED);
 		} else {
@@ -119,49 +116,22 @@ ret_code_t tracker_run(const nmea_data_t *data, aprs_args_t *args)
 		return NRF_ERROR_INVALID_DATA;
 	}
 
-	if((now - m_last_pos_time) > MAX_POS_INTERVAL_MS) {
-		// transmit if the previous one was too long ago
-		NRF_LOG_INFO("forced tx after %d ms idle", now - m_last_pos_time);
-		do_tx = true;
-	}
+	beacon_fix_t fix = {
+		.lat = data->lat,
+		.lon = data->lon,
+		.speed_heading_valid = data->speed_heading_valid,
+		.speed_mps = data->speed,
+		.heading_deg = data->heading,
+	};
 
-	if(data->speed_heading_valid && (data->speed >= HEADING_CHECK_MIN_SPEED)) {
-		float delta_heading = data->heading - m_last_tx_heading;
-
-		if(delta_heading < -180.0f) {
-			delta_heading += 360.0f;
-		} else if(delta_heading > 180.0f) {
-			delta_heading -= 360.0f;
-		}
-
-		if(delta_heading < 0.0f) {
-			delta_heading = -delta_heading;
-		}
-
-		if(delta_heading >= MAX_HEADING_DELTA_DEG) {
-			NRF_LOG_INFO("heading changed too much: was: %d, is: %d, delta: %d", (int)(m_last_tx_heading + 0.5f), (int)(data->heading + 0.5f), (int)(delta_heading + 0.5f));
-			do_tx = true;
-		}
-	}
-
-	float distance = great_circle_distance_m(
-			data->lat, data->lon,
-			m_last_tx_lat, m_last_tx_lon);
-
-	if(distance >= MAX_DISTANCE_M) {
-		NRF_LOG_INFO("distance since last TX too high: %d m", (int)(distance + 0.5f));
-		do_tx = true;
-	}
+	beacon_reason_t reason = beacon_position_due(&m_beacon_cfg, &m_beacon, &fix, now);
+	bool do_tx = (reason != BEACON_NONE);
 
 	if(do_tx) {
-		if(data->speed_heading_valid) {
-			m_last_tx_heading = data->heading;
-		}
+		NRF_LOG_INFO("position report: %s", beacon_reason_name(reason));
 
-		m_last_tx_lat = data->lat;
-		m_last_tx_lon = data->lon;
+		beacon_position_sent(&m_beacon, &fix, now);
 		m_last_tx_time = now;
-		m_last_pos_time = now;
 
 		// generate a new APRS packet
 		aprs_update_pos_time(data->lat, data->lon, data->altitude, now / 1000);
@@ -187,8 +157,16 @@ ret_code_t tracker_run(const nmea_data_t *data, aprs_args_t *args)
 
 void tracker_force_tx(void)
 {
-	// force transmission by resetting the last transmission time.
+	// the next valid fix is reported at once, without waiting for the minimum interval
 	m_last_tx_time = 0;
+	m_beacon.force = true;
+}
+
+
+void tracker_beacon_now(void)
+{
+	tracker_force_tx();
+	m_force_wx = true;
 }
 
 
