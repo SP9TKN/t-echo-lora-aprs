@@ -57,6 +57,7 @@ typedef enum
 	SETTINGS_ID_COMMENT_INTERVAL = 0x000B, // uint8: 0 = automatic, n = comment in every n-th position frame
 	SETTINGS_ID_CIRCLES          = 0x000C, // rings of the "Circles" screen, see stations.h
 	SETTINGS_ID_UNITS            = 0x000D, // uint8: units on the display, 0 metric, 1 imperial (display.h)
+	SETTINGS_ID_MESSAGES         = 0x000E, // newest APRS messages, see messages.h (internal, not accessible via BLE)
 
 	SETTINGS_NUM_IDS
 } settings_id_t;

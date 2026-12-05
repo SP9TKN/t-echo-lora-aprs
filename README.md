@@ -20,20 +20,23 @@ and it also works offline. Demo mode with a simulated T-Echo: <https://sp9tkn.gi
   (Poland, Europe, United Kingdom), packet options, comment interval, time zone, units, Circles screen. Saves only
   what changed, reads it back to verify, and tells whether a reset is needed. A progress bar shows every step of
   the connection. Works from the hosted page, as an installed app that also works offline (Android and PC), or
-  as a single local file attached to every release.
+  as a single local file attached to every release. The page loads nothing from other sites (the fonts come with
+  it); only the Firmware tab asks GitHub for the latest release.
 - **Firmware updates** in the configurator (tab *Firmware*): shows the version on the T-Echo and the latest
   release, downloads the UF2 file and restarts the T-Echo into the UF2 bootloader over Bluetooth, with
   step-by-step instructions. The T-Echo shows what to do while the TECHOBOOT drive is open.
 - **APRS messages**: the T-Echo receives messages addressed to it and acknowledges them, and sends messages typed
   in the web configurator (up to 4 transmissions until the addressee acknowledges; the receiver is switched on by
   itself while waiting). New screen **Messages** and a Messages tab in the configurator. The 16 newest messages
-  are kept in RAM.
+  are kept; the 8 newest are saved in flash and survive a reset or shutdown (written only when they change, a few
+  seconds after the last change).
 - **Circles screen**: your position in the middle, north up, up to 4 distance rings (default: one ring at 25 km,
   set in the configurator) and the stations heard in the last hour (age limit adjustable), each with its
   callsign; stations beyond the largest ring are drawn at the edge. Bottom left: your speed; bottom right: your
-  heading as an arrow and in degrees (shown above walking speed). The screen is refreshed with a partial refresh
-  when the speed or the heading (in 5° steps) changes, at most every 3 s.
-- **Metric or imperial units** (set in the configurator): altitude, speed, distances, temperature and pressure
+  heading as an arrow and in degrees (shown above walking speed). While the GNSS is on, the screen is refreshed
+  every 15 s (as all screens), and earlier with a partial refresh when the heading changes by 15° or the speed by
+  3 km/h, at most every 10 s: every e-paper refresh costs energy.
+- **Metric or imperial units** (configurator or menu *GNSS Utilities → Units*): altitude, speed, distances, temperature and pressure
   on all screens. APRS packets keep the units the APRS specification prescribes.
 - **BME280 calibration**: a correction table (up to 16 points) indexed by the sensor temperature, for temperature,
   humidity and pressure. Humidity can be recalculated physically for the corrected temperature (dew point).
@@ -112,6 +115,7 @@ it:
 | `0x20` (virtual) | live BME280 readout, firmware capabilities, warm-up level |
 | `0x21` (virtual) | message list (select: summary, write index: one message) |
 | `0x22` (virtual) | send a message (`ADDRESSEE\0text`) |
+| `0x0E` | saved messages (internal, not accessible via Bluetooth) |
 | `0x23` (virtual) | receiver on/off |
 | `0x24` (virtual) | firmware version (select) |
 | `0x25` (virtual) | write `0x57`: restart into the UF2 bootloader |
@@ -122,13 +126,20 @@ Details are in [src/settings.h](src/settings.h).
 
 - Windows: `powershell -ExecutionPolicy Bypass -File build_win.ps1 -Clean` (needs xPack arm-none-eabi-gcc 9.3.1,
   MSYS2 make and Python; see the comments in the script). Newer GCC versions fail on warnings in the nRF5 SDK.
-- Linux: as described in the original documentation below.
+- Linux or macOS: `GNU_INSTALL_ROOT=<xPack arm-none-eabi-gcc 9.3.1>/bin/ tools/build_release.sh` (same output as
+  the Windows script), or as described in the original documentation below.
+- Tests: `make -C test/host` – messages (including saving and restoring), calibration and heating model, time
+  zones (checked against the IANA database) and the calibration math of the configurator (needs a C compiler,
+  Python 3 and Node.js).
 - Screen pictures: `cd test/screens && make && mkdir -p out/raw && ./render_screens out` (needs zlib).
+- GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) builds the firmware and the offline
+  page and runs all tests, including the self-test of the configurator, on every push.
 
 ## License
 
 MIT, like the original project; `main.c` is under Nordic Semiconductor's license, see [COPYING](COPYING).
-Changes in this fork © 2026 SP9TKN, also under the MIT license.
+Changes in this fork © 2026 SP9TKN, also under the MIT license. The fonts in [docs/fonts](docs/fonts) (Inter,
+Space Grotesk) are under the SIL Open Font License 1.1.
 
 **Tools:** developed with [Claude Code](https://claude.com/claude-code).
 

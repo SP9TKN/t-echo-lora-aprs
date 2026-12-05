@@ -15,6 +15,7 @@
 #include "settings.h"
 #include "config.h"
 #include "wall_clock.h"
+#include "display.h"
 
 
 #define ENTRY_IDX_EXIT               0
@@ -78,6 +79,7 @@ enum gnss_utils_config_entry_ids_t {
 	GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE       = 1,
 	GNSS_UTILS_ENTRY_IDX_COLD_RESTART      = 2,
 	GNSS_UTILS_ENTRY_IDX_TIMEZONE          = 3,
+	GNSS_UTILS_ENTRY_IDX_UNITS             = 4,
 
 	GNSS_UTILS_ENTRY_COUNT
 };
@@ -345,6 +347,9 @@ static void menusystem_update_values(void)
 		entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE]);
 		wall_clock_format_timezone(tz_offset_min, tz_dst_rule, entry->value, sizeof(entry->value));
 	}
+
+	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS]);
+	strncpy(entry->value, (display_get_units() == DISPLAY_UNITS_IMPERIAL) ? "imperial" : "metric", sizeof(entry->value));
 
 }
 
@@ -662,6 +667,16 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 				menusystem_update_values();
 			}
 			break;
+
+		case GNSS_UTILS_ENTRY_IDX_UNITS:
+			{
+				menusystem_evt_data_t evt_data;
+				evt_data.units.units = (display_get_units() == DISPLAY_UNITS_IMPERIAL)
+					? DISPLAY_UNITS_METRIC : DISPLAY_UNITS_IMPERIAL;
+				m_callback(MENUSYSTEM_EVT_UNITS_CHANGED, &evt_data);
+				menusystem_update_values();
+			}
+			break;
 	}
 }
 
@@ -861,6 +876,10 @@ void menusystem_init(menusystem_callback_t callback)
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].handler = menu_handler_gnss_utils;
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].text = "Time zone";
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].value[0] = '\0';
+
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].handler = menu_handler_gnss_utils;
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].text = "Units";
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].value[0] = '\0';
 
 	m_active_menu = NULL;
 }

@@ -1,3 +1,31 @@
+# SP9TKN fork (based on version 1.2)
+
+Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-lora-aprs); see the README for details.
+
+## New and changed features
+
+- Web configurator over Bluetooth ([docs/index.html](docs/index.html), hosted on GitHub Pages): settings, APRS messages, BME280 calibration and firmware updates. It can be installed as an app that works offline; every release also has it as a single file.
+- APRS messages: messages addressed to the T-Echo are received and acknowledged, messages typed in the configurator are sent (up to 4 transmissions until acknowledged). New screen `Messages`. The 8 newest messages are kept in flash and survive a reset or shutdown.
+- New screen `Circles`: heard stations on up to 4 distance rings (default: one ring at 25 km), own speed bottom left and heading bottom right. Refreshed every 15 s while the GNSS is on and earlier on a heading change of 15° or a speed change of 3 km/h, at most every 10 s.
+- Metric or imperial units on the display: configurator or `GNSS Utilities`→`Units`.
+- BME280 correction table indexed by the sensor temperature, with an optional heating model (corrections follow the warm-up while the GNSS is powered).
+- Time zone for the clock screen with automatic EU daylight saving time: `GNSS Utilities`→`Time zone` or the configurator.
+- Comment interval: automatic, every frame or every n-th frame (`APRS Config`→`Advanced`→`Comment`).
+- "Keep GNSS powered" is restored after shutdown and reset.
+- Firmware version readout and restart into the UF2 bootloader over Bluetooth; the display shows what to do.
+- Updating from a build of the `settings_for_poland` branch keeps SF9 / CR 4/7.
+
+## Fixed Bugs
+
+- Settings could stop being saved after a few dozen changes: the flash garbage collection of the settings storage was never run.
+- A failed settings write blocked all further writes until the next reset.
+- A new LoRa packet could overwrite the buffer of a transmission in progress.
+
+## Development
+
+- Windows build script (`build_win.ps1`), Linux build script (`tools/build_release.sh`) and a GitHub workflow that builds the firmware and runs all tests.
+- Host tests (`test/host`) and a screen renderer (`test/screens`) that draws every screen with the real display code.
+
 # Version 1.2
 
 ## New and changed features

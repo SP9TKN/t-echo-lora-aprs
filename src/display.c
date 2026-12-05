@@ -489,6 +489,8 @@ static void format_message_time(char *s, size_t len, const message_t *m)
 		struct tm t;
 		wall_clock_unix_to_local(m->time, &t, NULL, 0);
 		snprintf(s, len, "%02d:%02d", t.tm_hour, t.tm_min);
+	} else if(m->time == MESSAGES_TIME_UNKNOWN) {
+		snprintf(s, len, "--:--"); // from before a restart, without a GNSS time
 	} else {
 		uint32_t now_s = (uint32_t)(time_base_get() / 1000);
 		format_timedelta(s, len, now_s - m->time);

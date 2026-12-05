@@ -24,7 +24,8 @@
  * APRS text messages: receive messages addressed to this station (and
  * acknowledge them), send messages with retries until they are acknowledged.
  *
- * Messages are kept in RAM only (lost when the T-Echo is switched off).
+ * The MESSAGES_SAVED newest messages can be saved in flash with
+ * messages_serialize() and restored after a restart with messages_restore().
  */
 
 #ifndef MESSAGES_H
@@ -41,6 +42,13 @@
 #define MESSAGES_STORE         16   // stored messages, both directions
 #define MESSAGES_MAX_PENDING    4   // outgoing messages waiting for an ack
 #define MESSAGES_TX_TRIES       4   // transmissions per outgoing message
+#define MESSAGES_SAVED          8   // newest messages kept in flash (survive a restart)
+
+/** Maximum length of the data written by messages_serialize(). */
+#define MESSAGES_SAVE_MAX_LEN   (2 + MESSAGES_SAVED * (6 + 3 + MESSAGES_CALL_MAX + MESSAGES_NO_MAX + MESSAGES_TEXT_MAX))
+
+/** Time of a restored message that had no valid (UNIX) time. */
+#define MESSAGES_TIME_UNKNOWN   0xFFFFFFFFu
 
 typedef enum {
 	MESSAGES_DIR_IN  = 0,
@@ -120,5 +128,19 @@ bool messages_valid_call(const char *call);
 
 /**@brief Check a message text (1..67 printable ASCII characters except | ~ {). */
 bool messages_valid_text(const char *text);
+
+/**@brief Serialize the newest messages (at most MESSAGES_SAVED) for the flash.
+ * @details Format: version (1), count, then per message, oldest first:
+ * flags (bit 0 direction, bit 1 time valid, bits 4..6 state), tries,
+ * time (uint32, little endian), and length + characters of peer, msgno and
+ * text. A message still waiting for an ack is saved as "no ack" (its retries
+ * are not resumed after a restart), so the retries do not change the data.
+ * @returns the number of bytes, 0 if buf_len < MESSAGES_SAVE_MAX_LEN. */
+size_t messages_serialize(uint8_t *buf, size_t buf_len);
+
+/**@brief Restore messages saved with messages_serialize(); call right after
+ * messages_init(). Up to 3 trailing bytes (flash padding) are ignored.
+ * @returns false if the data is invalid (then nothing is restored). */
+bool messages_restore(const uint8_t *data, size_t len);
 
 #endif // MESSAGES_H

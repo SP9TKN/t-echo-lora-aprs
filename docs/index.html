@@ -7,10 +7,14 @@
 <meta name="theme-color" content="#555555">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" type="image/png" href="icon-192.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
 <style>
+/* Fonts served with the page (no requests to other sites): Inter, Copyright 2020 The Inter Project Authors;
+   Space Grotesk, Copyright 2020 The Space Grotesk Project Authors. SIL Open Font License 1.1,
+   see fonts/OFL-inter.txt and fonts/OFL-space-grotesk.txt. Latin and Latin Extended subsets. */
+@font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url(fonts/inter-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:Inter;font-style:normal;font-weight:400 600;font-display:swap;src:url(fonts/inter-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+@font-face{font-family:"Space Grotesk";font-style:normal;font-weight:500 600;font-display:swap;src:url(fonts/space-grotesk-latin-ext.woff2) format("woff2");unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF}
+@font-face{font-family:"Space Grotesk";font-style:normal;font-weight:500 600;font-display:swap;src:url(fonts/space-grotesk-latin.woff2) format("woff2");unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
 /* VOICE: matter-of-fact radio service panel, short labels
    IDEA: data sheet / rating plate of the device
    PICTURE: the settings form and the calibration table with correction charts
@@ -247,7 +251,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
   <div class="card">
     <div class="livehead"><h2>Messages in the T-Echo</h2><span id="msgState" class="pill">not connected</span></div>
     <div class="msgs" id="msgList"><p class="empty-msg">Connect to the T-Echo to see its messages.</p></div>
-    <p class="hint">The T-Echo keeps the 16 newest messages until it is switched off. Messages arrive only while its receiver is on.</p>
+    <p class="hint">The T-Echo keeps the 16 newest messages; the 8 newest also survive a reset or switching off (newer firmware). Messages arrive only while its receiver is on.</p>
   </div>
   <div class="card">
     <h2>New message</h2>
@@ -367,7 +371,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <h3>Circles and Messages screens on the T-Echo</h3>
     <p>The button that switches the screens now also shows <b>Circles</b> and <b>Messages</b> after the clock screen.</p>
     <ul>
-      <li><b>Circles:</b> your position in the middle, north up, rings at the distances set under Settings → Circles screen (the largest ring sets the scale, the radii are shown top left). Stations the T-Echo heard (receiver on) appear as dots with their callsign; stations beyond the scale sit at the edge as hollow squares. Bottom left: your speed; bottom right: your heading as an arrow and in degrees (shown above walking speed). The screen is refreshed when the speed or the heading changes.</li>
+      <li><b>Circles:</b> your position in the middle, north up, rings at the distances set under Settings → Circles screen (the largest ring sets the scale, the radii are shown top left). Stations the T-Echo heard (receiver on) appear as dots with their callsign; stations beyond the scale sit at the edge as hollow squares. Bottom left: your speed; bottom right: your heading as an arrow and in degrees (shown above walking speed). While the GNSS is on, the screen is refreshed every 15 s, and earlier when the heading changes by 15° or the speed by 3 km/h, at most every 10 s (each e-paper refresh costs energy).</li>
       <li><b>Messages:</b> 8 lines = the 4 newest messages, two lines each. Line 1: “&gt;” sent or “&lt;” received, the callsign, the time and for sent messages the state (2/4 = second try, ok = confirmed, rej = rejected, fail = no answer). Line 2: the text, shortened if needed. The touch button shows the next 4 older messages. A new message for you switches to this screen by itself.</li>
     </ul>
     <h3>How to take calibration measurements</h3>
@@ -770,7 +774,7 @@ function renderCaps(f){
   const okCi=capOK(CAP.circ),ce=okCi?circErr(f.circ):'';
   for(let i=1;i<=4;i++){$('#ring'+i).disabled=!okCi;$('#ring'+i).classList.toggle('bad',!!ce&&/ring/i.test(ce));}
   const okU=capOK(CAP.units);$('#units').disabled=!okU;
-  $('#unitsHint').textContent=okU?'For everything the T-Echo shows: GNSS, speed, distances, weather, Circles. APRS packets always use the APRS units. Takes effect immediately.':'This firmware always shows metric units.';
+  $('#unitsHint').textContent=okU?'For everything the T-Echo shows: GNSS, speed, distances, weather, Circles. APRS packets always use the APRS units. Takes effect immediately. Also in the T-Echo menu: GNSS Utilities → Units (newer firmware).':'This firmware always shows metric units.';
   $('#circAge').disabled=!okCi;$('#circAge').classList.toggle('bad',!!ce&&/minutes/.test(ce));
   $('#circHint').textContent=!okCi?'This firmware has no Circles screen.':(ce||'Your position in the middle, north up; the largest ring sets the scale. Stations the T-Echo heard (receiver on) are shown with their callsign, those beyond the scale at the edge. 0 minutes = all stations. Takes effect immediately.');
 }
@@ -984,7 +988,7 @@ async function msgPoll(force){
 function msgStart(){if(MSG.timer||!connected()||!(S.caps&CAP.msg))return;gq(()=>msgPoll(true)).catch(e=>log('Messages: '+e.message));
   MSG.timer=setInterval(()=>{if(connected()&&!S.busy)gq(()=>msgPoll(false)).catch(e=>log('Messages: '+e.message));},3000);}
 function msgStop(){clearInterval(MSG.timer);MSG.timer=null;}
-function fmtMsgTime(e){return e.timeValid?new Date(e.time*1000).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'time unknown (no GNSS time yet)';}
+function fmtMsgTime(e){return e.timeValid?new Date(e.time*1000).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):e.time===0xFFFFFFFF?'time unknown (from before a restart)':'time unknown (no GNSS time yet)';}
 function msgStateTxt(e){if(e.dir!==1)return '';return {1:`waiting for the confirmation (sent ${e.tries} of 4)`,2:'delivered, confirmed by the addressee',3:'rejected by the addressee',4:'no confirmation'}[e.state]||'';}
 function renderMsgs(){
   const c=connected(),ok=c&&!!(S.caps&CAP.msg),el=$('#msgList'),st=$('#msgState');

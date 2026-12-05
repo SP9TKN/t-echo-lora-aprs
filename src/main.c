@@ -208,6 +208,18 @@ static bool m_store_pl_mod = false;      // store the Polish modulation (migrati
 static bool m_store_owner_calib = false; // store the built-in calibration table (owner_config.h)
 
 static volatile bool m_messages_tick = false; // set once per second by m_messages_timer
+
+// saved messages (SETTINGS_ID_MESSAGES): written some seconds after a change, read at startup
+#define MESSAGES_SAVE_DELAY_MS  10000
+static uint8_t  m_msg_saved[MESSAGES_SAVE_MAX_LEN + 3];   // as in the flash
+static size_t   m_msg_saved_len = 0;
+static uint8_t  m_msg_tmp[MESSAGES_SAVE_MAX_LEN + 3];
+static bool     m_msg_restore_pending = false; // read from the flash, restore after messages_init()
+static bool     m_msg_initialized = false;     // messages_init() done
+static bool     m_msg_store_ready = false;     // settings loaded: saving possible
+static uint32_t m_msg_checked_changes = 0;     // messages_change_count() at the last save check
+static uint32_t m_msg_seen_changes = 0;
+static uint64_t m_msg_change_time = 0;
 static bool m_bootloader_requested = false;   // restart into the UF2 bootloader once the display shows the hint
 static uint64_t m_bootloader_request_time = 0;
 static bool m_msg_rx_hold = false;            // receiver switched on only to catch message acks
@@ -773,32 +785,73 @@ static void process_bootloader_request(void)
 }
 
 
-/* Circles screen: redraw (partial refresh) when the shown heading or speed
- * changes, at most every 3 s; every 30 s while moving (the stations shift). */
+/* Circles screen: values at the last redraw of that screen. */
+static uint64_t m_circles_drawn_time = 0;
+static int16_t  m_circles_drawn_heading = -1;  // degrees; -1 = no arrow (standing or no fix)
+static float    m_circles_drawn_speed = -1.0f; // m/s; -1 = no valid speed
+
+static int16_t circles_heading_now(void)
+{
+	if(!m_nmea_data.speed_heading_valid || m_nmea_data.speed < 1.0f) {
+		return -1; // below walking speed the heading is noise: no arrow
+	}
+	return (int16_t)((int)(m_nmea_data.heading + 0.5f) % 360);
+}
+
+static void circles_note_drawn(void)
+{
+	m_circles_drawn_time = time_base_get();
+	m_circles_drawn_heading = circles_heading_now();
+	m_circles_drawn_speed = m_nmea_data.speed_heading_valid ? m_nmea_data.speed : -1.0f;
+}
+
+/* Circles screen: while the GNSS is on, the display is refreshed every 15 s
+ * anyway (low-speed tick). Redraw earlier only on a clear change (heading by
+ * 15 degrees or more, speed by 3 km/h or more, arrow or speed shown/hidden),
+ * and not more often than every 10 s: every e-paper refresh costs energy and
+ * adds ghosting. */
 static void circles_redraw_check(void)
 {
-	static int16_t  shown_heading = -2;
-	static int16_t  shown_speed = -2;
-	static uint64_t last_redraw = 0;
-
-	if(m_display_state != DISP_STATE_CIRCLES || menusystem_is_active()) {
+	if(m_display_state != DISP_STATE_CIRCLES || menusystem_is_active() || m_epaper_update_requested) {
 		return;
 	}
 
 	uint64_t now = time_base_get();
-	if(now - last_redraw < 3000) {
+	if(now - m_circles_drawn_time < 10000) {
 		return;
 	}
 
-	bool moving = m_nmea_data.speed_heading_valid && m_nmea_data.speed >= 1.0f;
-	int16_t heading = moving ? (int16_t)(((int)(m_nmea_data.heading / 5.0f + 0.5f) * 5) % 360) : -1;
-	float factor = (display_get_units() == DISPLAY_UNITS_IMPERIAL) ? 2.23694f : 3.6f;
-	int16_t speed = m_nmea_data.speed_heading_valid ? (int16_t)(m_nmea_data.speed * factor + 0.5f) : -1;
+	int16_t heading = circles_heading_now();
+	float speed = m_nmea_data.speed_heading_valid ? m_nmea_data.speed : -1.0f;
+	bool changed = false;
 
-	if(heading != shown_heading || speed != shown_speed || (moving && now - last_redraw >= 30000)) {
-		shown_heading = heading;
-		shown_speed = speed;
-		last_redraw = now;
+	if((heading < 0) != (m_circles_drawn_heading < 0) || (speed < 0.0f) != (m_circles_drawn_speed < 0.0f)) {
+		changed = true;
+	} else {
+		if(heading >= 0) {
+			int diff = heading - m_circles_drawn_heading;
+			if(diff < 0) {
+				diff = -diff;
+			}
+			if(diff > 180) {
+				diff = 360 - diff;
+			}
+			if(diff >= 15) {
+				changed = true;
+			}
+		}
+
+		if(speed >= 0.0f && fabsf(speed - m_circles_drawn_speed) >= 3.0f / 3.6f) {
+			changed = true;
+		}
+	}
+
+	// moving: the stations shift even on a constant course (in case the regular refresh is off)
+	if(heading >= 0 && now - m_circles_drawn_time >= 30000) {
+		changed = true;
+	}
+
+	if(changed) {
 		m_epaper_update_requested = true;
 	}
 }
@@ -839,6 +892,46 @@ static void process_deferred_stores(void)
 }
 
 
+/* Saved messages: restore them once the flash is read and messages_init() is done
+ * (the settings may be loaded before or after messages_init()). */
+static void messages_restore_saved(void)
+{
+	if(!m_msg_restore_pending || !m_msg_initialized) {
+		return;
+	}
+
+	m_msg_restore_pending = false;
+	if(!messages_restore(m_msg_saved, m_msg_saved_len)) {
+		NRF_LOG_WARNING("saved messages are invalid and were ignored");
+	}
+
+	// what the flash holds now, for the comparison in messages_save_if_changed()
+	m_msg_saved_len = messages_serialize(m_msg_saved, sizeof(m_msg_saved));
+	m_msg_checked_changes = messages_change_count();
+	m_msg_seen_changes = m_msg_checked_changes;
+}
+
+
+/* Write the newest messages to the flash if they differ from the saved ones
+ * (a retry of a pending message changes nothing there).
+ * Returns false if the write has to be tried again (settings busy). */
+static bool messages_save_if_changed(void)
+{
+	size_t len = messages_serialize(m_msg_tmp, sizeof(m_msg_tmp));
+	if(len == 0 || (len == m_msg_saved_len && memcmp(m_msg_tmp, m_msg_saved, len) == 0)) {
+		return true;
+	}
+
+	if(settings_write(SETTINGS_ID_MESSAGES, m_msg_tmp, len) != NRF_SUCCESS) {
+		return false;
+	}
+
+	memcpy(m_msg_saved, m_msg_tmp, len);
+	m_msg_saved_len = len;
+	return true;
+}
+
+
 /* Called once per second from the main loop. */
 static void process_messages(void)
 {
@@ -859,6 +952,18 @@ static void process_messages(void)
 
 	if(messages_change_count() != changes && m_display_state == DISP_STATE_MESSAGES) {
 		m_epaper_update_requested = true;
+	}
+
+	// save the messages once they did not change for MESSAGES_SAVE_DELAY_MS
+	uint32_t changes_now = messages_change_count();
+	if(m_msg_store_ready && changes_now != m_msg_checked_changes) {
+		uint64_t now = time_base_get();
+		if(changes_now != m_msg_seen_changes) {
+			m_msg_seen_changes = changes_now;
+			m_msg_change_time = now;
+		} else if(now - m_msg_change_time >= MESSAGES_SAVE_DELAY_MS && messages_save_if_changed()) {
+			m_msg_checked_changes = changes_now;
+		}
 	}
 }
 
@@ -915,6 +1020,9 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 			} else if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_VERSION) {
 				aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
 						SETTINGS_VIRTUAL_ID_VERSION, true, (const uint8_t*)VERSION, (uint16_t)strlen(VERSION));
+			} else if(evt->params.setting.setting_id == SETTINGS_ID_MESSAGES) {
+				// internal record; the messages are read via SETTINGS_VIRTUAL_ID_MESSAGES
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, SETTINGS_ID_MESSAGES, false, NULL, 0);
 			} else {
 				notify_current_setting_value(evt->params.setting.setting_id, true);
 			}
@@ -924,6 +1032,12 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 			if(evt->params.setting.setting_id >= SETTINGS_VIRTUAL_ID_WX_LIVE) {
 				handle_virtual_setting_write(evt->params.setting.setting_id,
 						evt->params.setting.data, evt->params.setting.data_len);
+				break;
+			}
+
+			if(evt->params.setting.setting_id == SETTINGS_ID_MESSAGES) {
+				// internal record, not writable via BLE
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, SETTINGS_ID_MESSAGES, false, NULL, 0);
 				break;
 			}
 
@@ -1827,6 +1941,16 @@ static void cb_settings(settings_evt_t evt, settings_id_t id)
 				display_set_units(buffer[0]);
 			}
 
+			{
+				size_t msg_len = sizeof(m_msg_saved);
+				if(settings_query(SETTINGS_ID_MESSAGES, m_msg_saved, &msg_len) == NRF_SUCCESS) {
+					m_msg_saved_len = msg_len;
+					m_msg_restore_pending = true;
+					messages_restore_saved();
+				}
+				m_msg_store_ready = true;
+			}
+
 			len = sizeof(buffer);
 			err_code = settings_query(SETTINGS_ID_CIRCLES, buffer, &len);
 			if(err_code == NRF_SUCCESS) {
@@ -1941,6 +2065,18 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 			}
 			break;
 
+		case MENUSYSTEM_EVT_UNITS_CHANGED:
+			if(data->units.units <= DISPLAY_UNITS_IMPERIAL) {
+				uint8_t units = data->units.units;
+				display_set_units(units);
+
+				ret_code_t err_code = settings_write(SETTINGS_ID_UNITS, &units, sizeof(units));
+				if(err_code != NRF_SUCCESS) {
+					NRF_LOG_WARNING("Could not store units: 0x%08x", err_code);
+				}
+			}
+			break;
+
 		case MENUSYSTEM_EVT_COMMENT_INTERVAL_CHANGED:
 			if(data->comment_interval.every_n <= APRS_COMMENT_EVERY_N_MAX) {
 				uint8_t every_n = data->comment_interval.every_n;
@@ -1981,6 +2117,11 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 			break;
 
 		case MENUSYSTEM_EVT_SHUTDOWN:
+			// keep the newest messages (written while the display is cleared)
+			if(m_msg_store_ready) {
+				messages_save_if_changed();
+			}
+
 			// initiate the shutdown
 			m_shutdown_flags = SHUTDOWN_FLAG_INITIATED;
 
@@ -2324,6 +2465,8 @@ int main(void)
 	menusystem_init(cb_menusystem);
 
 	messages_init(&m_messages_io, message_number_seed());
+	m_msg_initialized = true;
+	messages_restore_saved();
 
 	// Start execution.
 	NRF_LOG_INFO("LoRa-APRS started.");
@@ -2370,6 +2513,10 @@ int main(void)
 
 				redraw_display(m_epaper_force_full_refresh);
 				m_epaper_force_full_refresh = false;
+
+				if(m_display_state == DISP_STATE_CIRCLES && !menusystem_is_active()) {
+					circles_note_drawn();
+				}
 			}
 		} else if(((m_shutdown_flags & SHUTDOWN_FLAG_DISPLAY_LOCKED) != 0) && !epaper_is_busy()) {
 			m_shutdown_flags |= SHUTDOWN_FLAG_DISPLAY_CLEARED;

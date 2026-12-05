@@ -34,6 +34,7 @@
 #include "messages.h"
 
 #define ACK_DELAY_MS       1500   // give digipeaters time to repeat the message before we ack
+#define SAVE_VERSION          1   // format of messages_serialize()
 #define REACK_MIN_MS      30000   // duplicates within this time are digipeater copies, not retries
 
 // wait after each transmission of an outgoing message (the last one: until "no ack")
@@ -387,4 +388,129 @@ bool messages_loop(uint64_t now_ms)
 	}
 
 	return changed;
+}
+
+
+size_t messages_serialize(uint8_t *buf, size_t buf_len)
+{
+	if(buf_len < MESSAGES_SAVE_MAX_LEN) {
+		return 0;
+	}
+
+	uint8_t n = (m_count < MESSAGES_SAVED) ? m_count : MESSAGES_SAVED;
+	size_t len = 0;
+
+	buf[len++] = SAVE_VERSION;
+	buf[len++] = n;
+
+	for(uint8_t i = n; i-- > 0; ) { // oldest first
+		const message_t *m = slot(i);
+		uint8_t state = m->state;
+		uint8_t tries = m->tries;
+
+		if(m->dir == MESSAGES_DIR_OUT && state == MESSAGES_STATE_PENDING) {
+			state = MESSAGES_STATE_NO_ACK; // what it becomes after a restart
+			tries = MESSAGES_TX_TRIES;
+		}
+
+		buf[len++] = (uint8_t)((m->dir & 0x01) | (m->time_valid ? 0x02 : 0x00) | ((state & 0x07) << 4));
+		buf[len++] = tries;
+		for(uint8_t k = 0; k < 4; k++) {
+			buf[len++] = (uint8_t)(m->time >> (8 * k));
+		}
+
+		const char *strings[3] = {m->peer, m->msgno, m->text};
+		for(uint8_t k = 0; k < 3; k++) {
+			size_t sl = strlen(strings[k]);
+			buf[len++] = (uint8_t)sl;
+			memcpy(buf + len, strings[k], sl);
+			len += sl;
+		}
+	}
+
+	return len;
+}
+
+
+static bool read_string(const uint8_t *data, size_t len, size_t *p_pos, char *out, size_t max_len)
+{
+	if(*p_pos >= len) {
+		return false;
+	}
+
+	size_t sl = data[(*p_pos)++];
+	if(sl > max_len || *p_pos + sl > len) {
+		return false;
+	}
+
+	memcpy(out, data + *p_pos, sl);
+	out[sl] = '\0';
+	*p_pos += sl;
+	return true;
+}
+
+
+bool messages_restore(const uint8_t *data, size_t len)
+{
+	if(len < 2 || data[0] != SAVE_VERSION || data[1] > MESSAGES_SAVED) {
+		return false;
+	}
+
+	// pass 0 only checks, pass 1 stores: invalid data restores nothing
+	for(uint8_t pass = 0; pass < 2; pass++) {
+		size_t pos = 2;
+
+		for(uint8_t i = 0; i < data[1]; i++) {
+			message_t m;
+			memset(&m, 0, sizeof(m));
+
+			if(pos + 6 > len) {
+				return false;
+			}
+
+			uint8_t flags = data[pos++];
+			m.dir = flags & 0x01;
+			m.time_valid = (flags & 0x02) != 0;
+			m.state = (flags >> 4) & 0x07;
+			m.tries = data[pos++];
+			m.time = (uint32_t)data[pos] | ((uint32_t)data[pos + 1] << 8)
+				| ((uint32_t)data[pos + 2] << 16) | ((uint32_t)data[pos + 3] << 24);
+			pos += 4;
+
+			if(!read_string(data, len, &pos, m.peer, MESSAGES_CALL_MAX)
+					|| !read_string(data, len, &pos, m.msgno, MESSAGES_NO_MAX)
+					|| !read_string(data, len, &pos, m.text, MESSAGES_TEXT_MAX)) {
+				return false;
+			}
+
+			bool incoming = (m.dir == MESSAGES_DIR_IN);
+			if(m.peer[0] == '\0' || m.state > MESSAGES_STATE_NO_ACK || m.tries > MESSAGES_TX_TRIES
+					|| incoming != (m.state == MESSAGES_STATE_RECEIVED)) {
+				return false;
+			}
+
+			if(pass == 1) {
+				if(m.state == MESSAGES_STATE_PENDING) {
+					m.state = MESSAGES_STATE_NO_ACK;
+				}
+				if(!m.time_valid) {
+					m.time = MESSAGES_TIME_UNKNOWN; // seconds since a start that is over
+				}
+
+				message_t *dst = &m_store[m_head];
+				m_head = (m_head + 1) % MESSAGES_STORE;
+				if(m_count < MESSAGES_STORE) {
+					m_count++;
+				}
+				*dst = m;
+				dst->seq = ++m_seq;
+			}
+		}
+
+		if(len - pos > 3) {
+			return false; // more than flash padding left over
+		}
+	}
+
+	return true;
 }

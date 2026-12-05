@@ -47,6 +47,7 @@ typedef enum
 	MENUSYSTEM_EVT_APRS_FLAGS_CHANGED,
 	MENUSYSTEM_EVT_TIMEZONE_CHANGED,
 	MENUSYSTEM_EVT_COMMENT_INTERVAL_CHANGED,
+	MENUSYSTEM_EVT_UNITS_CHANGED,
 	MENUSYSTEM_EVT_SHUTDOWN,
 } menusystem_evt_t;
 
@@ -79,6 +80,11 @@ typedef union
 	{
 		uint8_t every_n; /**< 0 = automatic, n = every n-th position frame */
 	} comment_interval;
+
+	struct
+	{
+		uint8_t units; /**< DISPLAY_UNITS_METRIC or DISPLAY_UNITS_IMPERIAL */
+	} units;
 } menusystem_evt_data_t;
 
 /** @brief Inputs (commands) to the menu system. */

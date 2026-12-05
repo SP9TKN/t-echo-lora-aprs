@@ -36,13 +36,15 @@ NRF_LOG_MODULE_REGISTER();
 #include "nrf_error.h"
 #include "settings.h"
 #include "wx_calib.h"
+#include "messages.h"
 
 #define SETTINGS_FDS_FILE_ID  0x0001
 
 static settings_callback m_callback;
 static settings_id_t     m_pending_id = SETTINGS_ID_INVALID;
 
-static uint8_t m_write_cache[256];
+// largest record: the saved messages (FDS needs word-aligned data)
+static uint8_t m_write_cache[(MESSAGES_SAVE_MAX_LEN > 256) ? ((MESSAGES_SAVE_MAX_LEN + 3) & ~3) : 256] __attribute__((aligned(4)));
 
 // A write that did not fit into the flash is retried after garbage collection.
 static bool              m_retry_after_gc = false;
@@ -96,6 +98,7 @@ ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t 
 		1, // SETTINGS_ID_COMMENT_INTERVAL
 		12, // SETTINGS_ID_CIRCLES (CIRCLES_SETTING_LEN)
 		1, // SETTINGS_ID_UNITS
+		2, // SETTINGS_ID_MESSAGES
 	};
 
 	static const uint16_t LENGTH_MAX[SETTINGS_NUM_IDS] = {
@@ -113,6 +116,7 @@ ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t 
 		1, // SETTINGS_ID_COMMENT_INTERVAL
 		12, // SETTINGS_ID_CIRCLES (CIRCLES_SETTING_LEN)
 		1, // SETTINGS_ID_UNITS
+		MESSAGES_SAVE_MAX_LEN, // SETTINGS_ID_MESSAGES
 	};
 
 	uint16_t len_min = LENGTH_MIN[id];

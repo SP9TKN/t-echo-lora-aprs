@@ -21,19 +21,22 @@ Zainstalowany jako aplikacja działa też offline. Tryb demo z symulowanym T-Ech
   (Polska, Europa, Wielka Brytania), opcje ramki, co ile ramek komentarz, strefa czasowa, jednostki, ekran
   Circles. Zapisuje tylko to, co się zmieniło, odczytuje z powrotem do sprawdzenia i mówi, czy potrzebny jest
   reset. Pasek postępu pokazuje każdy krok łączenia. Działa ze strony w sieci, jako zainstalowana aplikacja,
-  także offline (Android i PC), albo jako jeden lokalny plik dołączany do każdego wydania.
+  także offline (Android i PC), albo jako jeden lokalny plik dołączany do każdego wydania. Strona nie pobiera
+  niczego z innych serwisów (czcionki są w niej); tylko zakładka Firmware pyta GitHuba o najnowsze wydanie.
 - **Aktualizacja firmware'u** w konfiguratorze (zakładka *Firmware*): wersja na T-Echo i najnowsze wydanie,
   pobranie pliku UF2, restart T-Echo do bootloadera UF2 przez Bluetooth i instrukcja krok po kroku. Gdy dysk
   TECHOBOOT jest otwarty, T-Echo pokazuje na ekranie, co zrobić.
 - **Wiadomości APRS**: T-Echo odbiera wiadomości do siebie i je potwierdza, a wysyła wiadomości wpisane
   w konfiguratorze (do 4 nadań, aż adresat potwierdzi; na czas czekania odbiornik włącza się sam). Nowy ekran
-  **Messages** i zakładka Messages w konfiguratorze. 16 najnowszych wiadomości jest trzymanych w RAM.
+  **Messages** i zakładka Messages w konfiguratorze. T-Echo trzyma 16 najnowszych wiadomości; 8 najnowszych
+  zapisuje we flashu, więc przeżywają reset i wyłączenie (zapis tylko po zmianie, kilka sekund po ostatniej).
 - **Ekran Circles**: Twoja pozycja w środku, północ u góry, do 4 okręgów odległości (domyślnie jeden, 25 km,
   ustawiane w konfiguratorze) i stacje słyszane w ostatniej godzinie (limit wieku do ustawienia), każda ze
   znakiem; stacje poza największym okręgiem są rysowane na jego brzegu. Na dole po lewej Twoja prędkość, po
-  prawej kierunek jako strzałka i w stopniach (powyżej prędkości marszu). Ekran odświeża się częściowo, gdy
-  zmieni się prędkość albo kierunek (co 5°), najczęściej co 3 s.
-- **Jednostki metryczne lub imperialne** (ustawiane w konfiguratorze): wysokość, prędkość, odległości,
+  prawej kierunek jako strzałka i w stopniach (powyżej prędkości marszu). Przy włączonym GNSS ekran odświeża
+  się co 15 s (jak wszystkie ekrany), a wcześniej, częściowo, gdy kierunek zmieni się o 15° albo prędkość
+  o 3 km/h, najczęściej co 10 s: każde odświeżenie e-papieru kosztuje energię.
+- **Jednostki metryczne lub imperialne** (konfigurator albo menu *GNSS Utilities → Units*): wysokość, prędkość, odległości,
   temperatura i ciśnienie na wszystkich ekranach. Ramki APRS zostają w jednostkach ze specyfikacji APRS.
 - **Kalibracja BME280**: tabela poprawek (do 16 punktów) według temperatury czujnika, dla temperatury,
   wilgotności i ciśnienia. Wilgotność może być przeliczana fizycznie dla poprawionej temperatury (punkt rosy).
@@ -103,15 +106,22 @@ kalibracja, …) zostają: leżą w obszarze flash, którego bootloader nie rusz
 - Windows: `powershell -ExecutionPolicy Bypass -File build_win.ps1 -Clean` (potrzebny xPack arm-none-eabi-gcc
   9.3.1, make z MSYS2 i Python; szczegóły w komentarzach skryptu). Nowsze GCC wywalają się na ostrzeżeniach
   w nRF5 SDK.
-- Linux: jak w oryginalnej dokumentacji w [README.md](README.md).
+- Linux albo macOS: `GNU_INSTALL_ROOT=<xPack arm-none-eabi-gcc 9.3.1>/bin/ tools/build_release.sh` (te same
+  pliki co skrypt dla Windows) albo jak w oryginalnej dokumentacji w [README.md](README.md).
+- Testy: `make -C test/host` – wiadomości (także zapis i odtwarzanie), kalibracja i model nagrzewania, strefy
+  czasowe (porównane z bazą IANA) i obliczenia kalibracji w konfiguratorze (potrzebny kompilator C, Python 3
+  i Node.js).
 - Obrazki ekranów: `cd test/screens && make && mkdir -p out/raw && ./render_screens out` (potrzebny zlib).
+- GitHub Actions ([.github/workflows/build.yml](.github/workflows/build.yml)) przy każdym wypchnięciu buduje
+  firmware i stronę offline oraz uruchamia wszystkie testy, łącznie z autotestem konfiguratora.
 
-Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x0D i 0x20–0x25) jest opisany w [README.md](README.md)
+Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x0E i 0x20–0x25) jest opisany w [README.md](README.md)
 i [src/settings.h](src/settings.h).
 
 ## Licencja
 
 MIT, jak oryginał; `main.c` jest na licencji Nordic Semiconductor, zobacz [COPYING](COPYING).
-Zmiany w tym forku © 2026 SP9TKN, również na licencji MIT.
+Zmiany w tym forku © 2026 SP9TKN, również na licencji MIT. Czcionki w [docs/fonts](docs/fonts) (Inter,
+Space Grotesk) są na licencji SIL Open Font License 1.1.
 
 **Narzędzia:** napisane z pomocą [Claude Code](https://claude.com/claude-code).
