@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>T-Echo Configurator</title>
+<meta name="theme-color" content="#555555">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" href="icon-192.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
@@ -336,10 +339,17 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <h3>First connection: pairing</h3>
     <p>Saving settings requires pairing. The T-Echo then shows 6 digits on its display.</p>
     <ul>
-      <li><b>Android, Chrome:</b> click Connect and choose “T-Echo …”. On the first settings read the phone asks for the PIN; enter the digits from the T-Echo display. On Android the page has to be opened from an https:// address, a local file does not work there.</li>
+      <li><b>Android, Chrome:</b> click Connect and choose “T-Echo …”. On the first settings read the phone asks for the PIN; enter the digits from the T-Echo display. On Android the page has to be opened from an https:// address, a local file does not work there. Without internet: install it as an app, see “Offline use” below.</li>
       <li><b>Windows, Chrome or Edge:</b> pair once in the system: Settings → Bluetooth &amp; devices → Add device → Bluetooth → “T-Echo …”, enter the PIN from the T-Echo display. Then come back here and click Connect.</li>
       <li><b>iPhone:</b> Safari does not support Bluetooth on web pages. The Bluefy browser works.</li>
     </ul>
+    <h3>Offline use</h3>
+    <p>Install the page as an app. It then opens from the home screen or the start menu and works without internet, Bluetooth included. Only the Firmware tab needs internet, to check and download releases.</p>
+    <ul>
+      <li><b>Android, Chrome:</b> open this page once while online, then tap <b>Install app</b> below or in the Chrome menu ⋮ (older versions: “Add to Home screen”).</li>
+      <li><b>PC, Chrome or Edge:</b> the same button or the install icon in the address bar. Every release also has this page as a single file, <b>t-echo-configurator.html</b>, which works offline when opened from the disk.</li>
+    </ul>
+    <p class="btns"><button id="btnInstall" class="btn" type="button" hidden>Install app</button><span id="installState" class="hint"></span></p>
     <h3>The T-Echo refuses the connection</h3>
     <p>The pairing keys no longer match. Remove the T-Echo from the Bluetooth device list on the phone or computer. If that does not help: press reset on the T-Echo and, while the start screen is shown, hold the lower button until the menu appears. This erases the keys in the T-Echo, so pair it again.</p>
     <h3>Firmware update</h3>
@@ -1184,6 +1194,22 @@ if(!navigator.bluetooth){$('#noBtText').hidden=false;$('#noBtText').textContent=
 else if(navigator.bluetooth.getAvailability&&!DEMO)navigator.bluetooth.getAvailability().then(a=>{if(!a){$('#noBtText').hidden=false;$('#noBtText').textContent='Bluetooth is turned off or not available on this device.';}});
 if(DEMO){$('#noBtText').hidden=false;$('#noBtText').textContent='Demo mode: a simulated T-Echo, nothing reaches a real device. Remove #demo from the address to go back.';}
 renderCalCaps();renderTable();renderLive();
+/* ---------- offline use: service worker and "Install app" ---------- */
+let installEvt=null;
+function renderInstall(){
+  const app=matchMedia('(display-mode: standalone)').matches;
+  $('#btnInstall').hidden=!installEvt;
+  $('#installState').textContent=app?'This is the installed app.'
+    :location.protocol==='file:'?'This page was opened from a file: it already works offline on this computer. To install the app, open https://sp9tkn.github.io/t-echo-lora-aprs/.'
+    :installEvt?'':'If no button appears: the app is already installed, or use the browser menu.';
+}
+window.addEventListener('beforeinstallprompt',e=>{e.preventDefault();installEvt=e;renderInstall();});
+window.addEventListener('appinstalled',()=>{installEvt=null;renderInstall();log('Installed as an app');});
+$('#btnInstall').addEventListener('click',async()=>{const ev=installEvt;if(!ev)return;installEvt=null;ev.prompt();try{await ev.userChoice;}catch(e){}renderInstall();});
+if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)&&window.isSecureContext)
+  navigator.serviceWorker.register('sw.js').catch(e=>log('Offline copy not available: '+e.message));
+renderInstall();
+
 if(SELFTEST) selfTest();
 
 /* ---------- demo mode: simulated T-Echo following the firmware logic ---------- */
@@ -1295,6 +1321,7 @@ async function selfTest(){
     M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;await gq(()=>readAll());ok(!$('#tz').disabled&&$('#tz').value==='60,1'&&!$('#cHeat').disabled,'new firmware: time zone from the T-Echo');
     // units
     ok($('#units').value==='0'&&!$('#units').disabled,'units: metric by default');
+    ok($('#btnInstall').hidden&&/file/.test($('#installState').textContent),'offline: no install button for a page from a file');
     setv('#units','1');onFormInput();ok(await saveSettings()&&M.flash.get(13)[0]===1&&/no reset/.test($('#msg').textContent),'units imperial stored, no reset');
     setv('#units','0');onFormInput();ok(await saveSettings()&&M.flash.get(13)[0]===0,'back to metric');
     // firmware tab

@@ -11,15 +11,16 @@ Polish version of this page: [README.pl.md](README.pl.md).
 <img src="doc/photos/t-echo.jpg" width="420" alt="LilyGO T-Echo running this firmware">
 
 **Web configurator: <https://sp9tkn.github.io/t-echo-lora-aprs/>** – settings, messages, sensor calibration and
-firmware updates over Bluetooth, directly in Chrome or Edge (Windows, Android, macOS, Linux), no app to install.
-It also has a demo mode with a simulated T-Echo: <https://sp9tkn.github.io/t-echo-lora-aprs/#demo>.
+firmware updates over Bluetooth, directly in Chrome or Edge (Windows, Android, macOS, Linux). Install it as an app
+and it also works offline. Demo mode with a simulated T-Echo: <https://sp9tkn.github.io/t-echo-lora-aprs/#demo>.
 
 ## What is new in this fork
 
 - **Web configurator** ([docs/index.html](docs/index.html)): callsign, comment, symbol, LoRa radio with presets
   (Poland, Europe, United Kingdom), packet options, comment interval, time zone, units, Circles screen. Saves only
   what changed, reads it back to verify, and tells whether a reset is needed. A progress bar shows every step of
-  the connection. Works from the hosted page or as a single local file.
+  the connection. Works from the hosted page, as an installed app that also works offline (Android and PC), or
+  as a single local file attached to every release.
 - **Firmware updates** in the configurator (tab *Firmware*): shows the version on the T-Echo and the latest
   release, downloads the UF2 file and restarts the T-Echo into the UF2 bootloader over Bluetooth, with
   step-by-step instructions. The T-Echo shows what to do while the TECHOBOOT drive is open.
@@ -81,6 +82,10 @@ button shows older messages. Circles screen: hollow squares are stations beyond 
 2. Open <https://sp9tkn.github.io/t-echo-lora-aprs/> in Chrome or Edge (or the local file `docs/index.html` on a
    PC; on Android the page has to come from an https address). On iPhone use the Bluefy browser.
 3. Click **Connect to T-Echo**. A progress bar shows every step; all settings are read automatically.
+4. **Offline:** install the page as an app – Android: Chrome menu ⋮ → *Install app*; PC: the install icon in the
+   address bar; or the button under *Help → Offline use*. The installed app works without internet, Bluetooth
+   included; only the Firmware tab needs internet. On a PC you can also open `t-echo-configurator.html` from the
+   [release](https://github.com/SP9TKN/t-echo-lora-aprs/releases) straight from the disk.
 
 ## Installation
 
