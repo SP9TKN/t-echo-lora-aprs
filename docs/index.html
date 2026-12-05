@@ -540,7 +540,9 @@ function log(m){logEl.textContent+=`${new Date().toLocaleTimeString('en-GB')}  $
 let msgUndo=null;
 function msg(text,kind,undo){const el=$('#msg');el.textContent=text;el.dataset.kind=kind||'';msgUndo=undo||null;if(undo){const b=document.createElement('button');b.className='btn ghost';b.textContent='Undo';b.onclick=()=>{const u=msgUndo;msgUndo=null;u&&u();};el.append(b);}}
 function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);}
-const store={get(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+// the demo and the self-test keep their tables in memory: they never touch the table kept in this browser for the real T-Echo
+const store=DEMO?(()=>{const m=new Map();return {get(k){return m.has(k)?JSON.parse(m.get(k)):null;},set(k,v){m.set(k,JSON.stringify(v));}};})()
+  :{get(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
 
 /* ---------- progress bar for connecting, reading and saving ---------- */
 const PR={n:0,i:0,label:'',t0:0,timer:null,hide:null,hint:'',trail:[]};
@@ -892,6 +894,10 @@ async function saveCal(){
   const r=calForWrite();if(r.err){msg(r.err,'err');return false;}
   const bytes=encodeCal(r.rows,calFlags(),r.tau);
   if(!checkCalBytes(bytes)){msg('The table failed the check.','err');return false;}
+  if(S.calDev&&S.calDev.rows.length){const f=calDiff({flags:calFlags(),tau:r.tau||20,rows:r.rows},calOf(S.calDev));
+    if(f.removed.length||f.off.length){
+      const what=[f.removed.length?`removes ${rowsTxt(f.removed.length)} stored on the T-Echo (${tempsTxt(f.removed)})`:'',f.off.length?`switches off ${f.off.map(o=>'“'+o+'”').join(' and ')}`:''].filter(Boolean).join(' and ');
+      if(!confirm(`Saving this table ${what}. Save anyway?`)){msg('Not saved: the table on the T-Echo stays as it is.','warn');return false;}}}
   S.busy=true;updateButtons();progStart('Saving the calibration table',2,SLOW_HINT);
   try{
     msg('Saving the table…','');
@@ -909,16 +915,29 @@ async function saveCal(){
   finally{S.busy=false;updateButtons();}
 }
 // The correction table shows the table stored on the T-Echo (S.calDev) after connecting. CAL.synced is the
-// T-Echo table as last read or saved: a working table that still equals it has no own changes.
+// T-Echo table as last read or saved: what differs from it are changes made here.
 function calOf(d){return {flags:d.flags|0,tau:d.tau||20,rows:d.rows.map(r=>({t:r.t,dT:r.dT,dH:r.dH,dP:r.dP}))};}
 function calSnapshot(){return {flags:calFlags(),tau:+$('#cTau').value||20,rows:filled().map(r=>({t:r.t,dT:r.dT,dH:r.dH,dP:r.dP}))};}
+const calKey=t=>Math.round(t*100); // rows are identified by the sensor temperature
+const sameRow=(a,b)=>['dT','dH','dP'].every(k=>Math.abs((a[k]??0)-(b[k]??0))<0.005);
+const sameOpts=(a,b)=>(a.flags|0)===(b.flags|0)&&(!(a.flags&4)||(a.tau||20)===(b.tau||20));
 function sameCal(a,b){ // the same rows and, for a table with rows, the same options
   if(!a||!b||a.rows.length!==b.rows.length) return false;
   if(!a.rows.length) return true;
-  if((a.flags|0)!==(b.flags|0)||((a.flags&4)&&(a.tau||20)!==(b.tau||20))) return false;
-  const near=(x,y)=>Math.abs((x??0)-(y??0))<0.005;
-  return a.rows.every((r,i)=>['t','dT','dH','dP'].every(k=>near(r[k],b.rows[i][k])));
+  return sameOpts(a,b)&&a.rows.every((r,i)=>calKey(r.t)===calKey(b.rows[i].t)&&sameRow(r,b.rows[i]));
 }
+// what storing the working table (loc) would change in the table on the T-Echo (dev)
+function calDiff(loc,dev){
+  const D=new Map(dev.rows.map(r=>[calKey(r.t),r])),L=new Map(loc.rows.map(r=>[calKey(r.t),r]));
+  const OPT=[[1,'Calibration enabled'],[2,'Humidity via dew point'],[4,'Only while the GNSS is powered']];
+  return {added:loc.rows.filter(r=>!D.has(calKey(r.t))).length,
+    changed:loc.rows.filter(r=>D.has(calKey(r.t))&&!sameRow(r,D.get(calKey(r.t)))).length,
+    removed:dev.rows.filter(r=>!L.has(calKey(r.t))),
+    off:OPT.filter(([b])=>(dev.flags&b)&&!(loc.flags&b)).map(o=>o[1]),
+    on:OPT.filter(([b])=>!(dev.flags&b)&&(loc.flags&b)).map(o=>o[1]),
+    tau:(loc.flags&4)&&(dev.flags&4)&&(loc.tau||20)!==(dev.tau||20)?[dev.tau||20,loc.tau||20]:null};
+}
+const tempsTxt=rows=>rows.map(r=>fmt(r.t,2)).join(', ')+' °C';
 // take over the T-Echo table with all its values; unchanged rows keep their measurement (for "Humidity via dew point")
 function calFromDevice(d){
   const old=CAL.rows,near=(x,y)=>fin(x)&&Math.abs(x-y)<0.005;
@@ -927,28 +946,41 @@ function calFromDevice(d){
   if(d.rows.length) setCalOptions(d.flags,d.tau);
   CAL.synced=calOf(d);saveDraft();
 }
-// after connecting: show the T-Echo table. A working table that is neither the same nor an unchanged older copy of it
-// (own changes, a table prepared without a connection or by an older page) is kept; its empty cells in rows that
-// the T-Echo has get the stored values.
+// After connecting: every row stored on the T-Echo, with all its values and its options. Changes made here since the
+// last read or save (CAL.synced) stay: new, edited and deleted rows, changed options. Without that record (a table
+// prepared without a connection or by an older page) the T-Echo decides; only rows it does not have stay, as new rows.
 function syncCalOnConnect(){
   const d=S.calDev;if(!S.calOK||!d) return;
-  const local=calSnapshot(),dev=calOf(d),content=CAL.rows.some(r=>['t','dT','dH','dP'].some(k=>r[k]!=null));
-  if(!content||sameCal(local,dev)||(CAL.synced&&sameCal(local,CAL.synced))){calFromDevice(d);renderTable();return;}
-  let n=0;
-  for(const r of CAL.rows){const s=fin(r.t)&&d.rows.find(x=>Math.abs(x.t-r.t)<0.005);if(!s)continue;
-    for(const k of ['dH','dP'])if(r[k]==null&&!r['s'+k]){r[k]=s[k];n++;}}
-  log(`Correction table kept: it is not the table stored on the T-Echo${n?` (${n} empty cell${n>1?'s':''} filled in from the T-Echo)`:''}`);
-  saveDraft();renderTable();
+  const base=CAL.synced,D=new Map(d.rows.map(r=>[calKey(r.t),r])),B=new Map((base?base.rows:[]).map(r=>[calKey(r.t),r]));
+  const L=new Map(),rest=[];
+  for(const r of filled()){const k=calKey(r.t);if(L.has(k))rest.push(r.src);else L.set(k,r);}
+  for(const r of CAL.rows)if(!(fin(r.t)&&fin(r.dT))&&['t','dT','dH','dP'].some(k=>r[k]!=null))rest.push(r); // still being typed in
+  const devRow=(r,l)=>l&&l.src.m&&sameRow(l,r)?{t:r.t,dT:r.dT,dH:r.dH,dP:r.dP,m:l.src.m}:{t:r.t,dT:r.dT,dH:r.dH,dP:r.dP};
+  const out=[];
+  for(const k of new Set([...D.keys(),...L.keys()])){
+    const v=D.get(k),l=L.get(k),b=B.get(k);
+    if(v&&l) out.push(base&&b&&!sameRow(l,b)&&!sameRow(l,v)?l.src:devRow(v,l)); // edited here since the last sync: stays
+    else if(v){if(!(base&&b&&sameRow(v,b)))out.push(devRow(v));}                 // unless deleted here since the last sync
+    else if(!(base&&b&&sameRow(l,b))) out.push(l.src);                           // new here (unless deleted on the T-Echo)
+  }
+  out.sort((a,b)=>a.t-b.t);CAL.rows=[...out,...rest];
+  const ownOpts=base&&!sameOpts({flags:calFlags(),tau:+$('#cTau').value||20},base);
+  if(d.rows.length&&!ownOpts) setCalOptions(d.flags,d.tau);
+  CAL.synced=calOf(d);saveDraft();renderTable();
+  if(!sameCal(calSnapshot(),calOf(d))) log('Correction table: the table of the T-Echo with changes made here that are not stored on it yet');
 }
 function renderCalSync(){
   const el=$('#calSync');if(!el) return;
   const d=S.calDev;
   if(!connected()||!S.calOK||!d){el.hidden=true;return;}
-  const loc=calSnapshot(),same=sameCal(loc,calOf(d));
+  const loc=calSnapshot(),dev=calOf(d),same=sameCal(loc,dev);
   el.hidden=false;el.dataset.kind=same?'':'warn';
-  el.textContent=same?(d.rows.length?'This is the table stored on the T-Echo.':'The T-Echo has no table stored: it shows the raw sensor values.')
-    :!d.rows.length?'The T-Echo has no table stored yet: “Save table to T-Echo” stores this one.'
-    :`Not the table stored on the T-Echo${loc.rows.length!==d.rows.length?` (here ${rowsTxt(loc.rows.length)}, on the T-Echo ${rowsTxt(d.rows.length)})`:''}: “Save table to T-Echo” stores this one, “Read table from T-Echo” brings back the stored one.`;
+  if(same){el.textContent=d.rows.length?'This is the table stored on the T-Echo.':'The T-Echo has no table stored: it shows the raw sensor values.';return;}
+  if(!d.rows.length){el.textContent='The T-Echo has no table stored yet: “Save table to T-Echo” stores this one.';return;}
+  const f=calDiff(loc,dev),n=(c,w)=>`${c} ${w}${c===1?'':'s'}`;
+  const parts=[f.added?n(f.added,'new row'):'',f.changed?n(f.changed,'changed row'):'',f.removed.length?`${n(f.removed.length,'row')} removed (${tempsTxt(f.removed)})`:'',
+    ...f.off.map(o=>`“${o}” off`),...f.on.map(o=>`“${o}” on`),f.tau?`warm-up time constant ${f.tau[0]} → ${f.tau[1]} min`:''].filter(Boolean);
+  el.textContent=`Not stored on the T-Echo yet: ${parts.join(', ')}. “Save table to T-Echo” stores this table, “Read table from T-Echo” brings back the stored one.`;
 }
 function setCalOptions(flags,tau){$('#cEn').checked=!!(flags&1);$('#cDew').checked=!!(flags&2);$('#cHeat').checked=!!(flags&4);$('#cTau').value=String(tau||20);renderCalCaps();}
 async function readCal(){
@@ -1269,7 +1301,7 @@ $('#btnBoot').addEventListener('click',restartBootloader);
 $('#demoLink').addEventListener('click',e=>{e.preventDefault();location.hash='demo';location.reload();});
 
 /* ---------- start ---------- */
-const draft=store.get('techo-calibration-v1')||store.get('techo-kalibracja-v1');
+const draft=store.get('techo-calibration-v1')||store.get('techo-kalibracja-v1'),LS0=localStorage.getItem('techo-calibration-v1');
 if(draft&&Array.isArray(draft.rows)&&!SELFTEST){CAL.rows=draft.rows;setCalOptions(draft.flags,draft.tau);CAL.synced=draft.synced||null;}
 if(DEMO) installMock();
 fillForm({callFull:'',cmt:'',sym:'/.',pwr:DEF.pwr,flags:DEF.flags,freq:DEF.freq,mod:DEF.mod,tz:{off:0,rule:0},cint:0,circ:{rings:[25],age:60},auth:true});S.dev=null;markChanged();
@@ -1474,18 +1506,28 @@ async function selfTest(){
     ok(!$('#calSync').hidden&&/stored on the T-Echo/.test($('#calSync').textContent)&&CAL.rows.length===3&&CAL.rows.every(r=>fin(r.dH)&&fin(r.dP)),'after saving the table shows all values stored on the T-Echo: '+$('#calSync').textContent);
     {const keep=CAL.rows.map(r=>({...r})),dev=S.calDev;
      CAL.rows[0].dT-=0.5;saveDraft();
-     ok(/Not the table stored/.test($('#calSync').textContent)&&$('#calSync').dataset.kind==='warn','own change shown as not stored on the T-Echo');
-     syncCalOnConnect();ok(Math.abs(CAL.rows[0].dT-(keep[0].dT-0.5))<1e-9&&/Not the table stored/.test($('#calSync').textContent),'own change kept when connecting');
+     ok(/Not stored on the T-Echo yet: 1 changed row/.test($('#calSync').textContent)&&$('#calSync').dataset.kind==='warn','own change shown as not stored on the T-Echo');
+     syncCalOnConnect();ok(Math.abs(CAL.rows[0].dT-(keep[0].dT-0.5))<1e-9&&/1 changed row/.test($('#calSync').textContent),'own change kept when connecting');
      CAL.rows[0].dT+=0.5;CAL.rows[1].dH=null;CAL.rows[0].dP=null;saveDraft();
      ok(/This is the table stored/.test($('#calSync').textContent),'empty cells filled in = the same table');
      syncCalOnConnect();ok(fin(CAL.rows[1].dH)&&fin(CAL.rows[0].dP),'empty cells get the values of the T-Echo when connecting');
      // an extra point not stored yet (also in a draft of an older page): kept, empty cells of the stored rows filled in
      CAL.rows=keep.map(r=>({...r}));CAL.rows[0].dH=null;CAL.rows[1].dH=null;CAL.rows.push({t:30,dT:-3,dH:2,dP:-4});CAL.synced=null;syncCalOnConnect();
-     ok(CAL.rows.length===4&&Math.abs(CAL.rows[0].dH-keep[0].dH)<1e-9&&Math.abs(CAL.rows[1].dH-keep[1].dH)<1e-9&&/here 4 rows, on the T-Echo 3 rows/.test($('#calSync').textContent),'extra point kept, empty cells filled in from the T-Echo: '+$('#calSync').textContent);
-     CAL.rows=keep.slice(0,2).map(r=>({...r}));CAL.synced=null;syncCalOnConnect();
-     ok(CAL.rows.length===2,'table prepared without a connection kept');
-     CAL.synced=calSnapshot();syncCalOnConnect();
+     ok(CAL.rows.length===4&&Math.abs(CAL.rows[0].dH-keep[0].dH)<1e-9&&Math.abs(CAL.rows[1].dH-keep[1].dH)<1e-9&&/: 1 new row\./.test($('#calSync').textContent),'extra point kept, empty cells filled in from the T-Echo: '+$('#calSync').textContent);
+     // what lost two rows on a real T-Echo: an old one-row table without the heating model in the browser
+     CAL.rows=[{...keep[2]}];setCalOptions(3,20);CAL.synced=null;syncCalOnConnect();
+     ok(CAL.rows.length===3&&calFlags()===7&&/stored on the T-Echo/.test($('#calSync').textContent),'old one-row table: all rows and options of the T-Echo shown');
+     CAL.rows=[{t:30,dT:-3,dH:2,dP:-4},{t:35,dT:-3.5,dH:2,dP:-4}];CAL.synced=null;syncCalOnConnect();
+     ok(CAL.rows.length===5&&CAL.rows[4].t===35,'table prepared without a connection: its rows kept as new rows, the T-Echo rows added');
+     CAL.rows=keep.map(r=>({...r}));CAL.synced=calOf(dev);CAL.rows.splice(2,1);syncCalOnConnect();
+     ok(CAL.rows.length===2&&/1 row removed \(25\.40 °C\)/.test($('#calSync').textContent),'row deleted here since the last sync stays deleted: '+$('#calSync').textContent);
+     CAL.rows=keep.slice(0,2).map(r=>({...r}));CAL.synced=calSnapshot();syncCalOnConnect();
      ok(CAL.rows.length===3,'unchanged copy of an older T-Echo table replaced by the current one');
+     {const conf=window.confirm,before=M.flash.get(9).slice();let asked='';window.confirm=t=>{asked=t;return false;};
+      CAL.rows=keep.slice(0,2).map(r=>({...r}));$('#cHeat').checked=false;renderCalCaps();
+      ok(!(await saveCal())&&/removes 1 row stored on the T-Echo \(25\.40 °C\) and switches off “Only while the GNSS is powered”/.test(asked)&&M.flash.get(9).every((x,i)=>x===before[i]),'saving asks before removing rows or switching an option off; cancelled = nothing written: '+asked);
+      window.confirm=conf;$('#cHeat').checked=true;renderCalCaps();}
+     ok(localStorage.getItem('techo-calibration-v1')===LS0,'demo and self-test leave the table kept in this browser untouched');
      CAL.rows=keep.map(r=>({...r}));CAL.synced=calOf(dev);saveDraft();renderTable();
      ok(/ %$/.test($('#chH .ax[text-anchor=end]').textContent)&&/ hPa$/.test($('#chP .ax[text-anchor=end]').textContent)&&/ °C$/.test($('#chT .ax[text-anchor=end]').textContent)
        &&[...$$('#chH text,#chP text')].every(t=>!/°$/.test(t.textContent)),'chart axes: corrections in °C, % and hPa, sensor temperature titled');}
