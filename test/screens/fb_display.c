@@ -71,6 +71,16 @@ void epaper_fb_invert(void)
 }
 
 
+void epaper_fb_invert_rect(uint8_t left, uint8_t top, uint8_t right, uint8_t bottom)
+{
+	for(int y = top; y <= bottom && y < EPAPER_HEIGHT; y++) {
+		for(int x = left; x <= right && x < EPAPER_WIDTH; x++) {
+			g_fb[y][x] ^= 1;
+		}
+	}
+}
+
+
 void epaper_fb_move_to(uint8_t x, uint8_t y)
 {
 	m_cursor.x = x;

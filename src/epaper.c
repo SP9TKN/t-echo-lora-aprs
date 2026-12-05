@@ -495,6 +495,18 @@ void epaper_fb_invert(void)
 }
 
 
+void epaper_fb_invert_rect(uint8_t left, uint8_t top, uint8_t right, uint8_t bottom)
+{
+	for(uint16_t x = left; x <= right && x < EPAPER_WIDTH; x++) {
+		for(uint16_t y = top; y <= bottom && y < EPAPER_HEIGHT; y++) {
+			// adressing scheme as in epaper_fb_set_pixel()
+			uint32_t bitidx = (EPAPER_WIDTH - x - 1) * EPAPER_HEIGHT + y;
+			m_frame_buffer[bitidx / 8] ^= (1 << (7 - bitidx % 8));
+		}
+	}
+}
+
+
 void epaper_fb_set_pixel(uint8_t x, uint8_t y, uint8_t color)
 {
 	if(x >= EPAPER_WIDTH || y >= EPAPER_HEIGHT) {

@@ -13,7 +13,7 @@ Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-l
 - Transmit power, packet options (e.g. weather report, keep GNSS powered) and an empty comment written over Bluetooth take effect at once; before, they needed a reset. The configurator knows from the firmware whether a reset is still needed and then says so prominently.
 - The map symbol selects the SmartBeaconing preset: person on foot = walking, bicycle = bicycle, car, motorcycle, jeep, van, trucks or bus = car; in the T-Echo menu, over Bluetooth and in the configurator.
 - Startup screen: a kick scooter standing on "HulajDzikSquad" instead of the bicycle; the version shows the fork's callsign in capitals, on two lines.
-- Inverted colors (white on black): `Settings`→`Inverted` or the configurator (setting `0x10`).
+- Inverted colors (white on black): `Settings`→`Inverted` or the configurator (setting `0x10`); TX, RX and the battery keep the colors of the normal mode.
 - Circles screen: callsigns in the smallest font, above the marker; a station right next to you is shown beside the own-position cross instead of under it.
 - "Send position now" in the configurator: the tracker sends its position (and the weather report, if on) with the next fix (virtual ID `0x27`).
 - Messages in the configurator: the list has its own window and a bar with a handle on the right; swiping no longer moves the list.

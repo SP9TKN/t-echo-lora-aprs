@@ -135,6 +135,9 @@ void epaper_fb_clear(uint8_t color);
 /**@brief Invert all pixels of the frame buffer (white on black). */
 void epaper_fb_invert(void);
 
+/**@brief Invert the pixels of a rectangle (inclusive coordinates). */
+void epaper_fb_invert_rect(uint8_t left, uint8_t top, uint8_t right, uint8_t bottom);
+
 /**@brief Set the specified pixel to the given color.
  *
  * @param x       The x coordinate of the pixel.

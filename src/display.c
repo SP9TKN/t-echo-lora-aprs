@@ -93,6 +93,18 @@ uint8_t display_get_units(void)
 
 static bool m_inverted = false;
 
+// status bar elements that keep the colors of the normal mode when the display is inverted: TX, RX, battery
+typedef struct { uint8_t l, t, r, b; } keep_rect_t;
+static keep_rect_t m_keep_normal[4];
+static uint8_t     m_keep_normal_n = 0;
+
+static void keep_normal(uint8_t l, uint8_t t, uint8_t r, uint8_t b)
+{
+	if(m_keep_normal_n < sizeof(m_keep_normal) / sizeof(m_keep_normal[0])) {
+		m_keep_normal[m_keep_normal_n++] = (keep_rect_t){l, t, r, b};
+	}
+}
+
 void display_set_inverted(bool inverted)
 {
 	m_inverted = inverted;
@@ -691,6 +703,7 @@ void redraw_display(bool full_update)
 	}
 
 	epaper_fb_clear(EPAPER_COLOR_WHITE);
+	m_keep_normal_n = 0;
 
 	// status line
 	if(m_display_state != DISP_STATE_STARTUP
@@ -788,6 +801,9 @@ void redraw_display(bool full_update)
 				gright + 3, (gtop+gbottom)/2 + 3,
 				EPAPER_COLOR_BLACK);
 
+		// the battery on its white background, the whole height of the status line like TX and RX
+		keep_normal(gleft - 1, yoffset - line_height, EPAPER_WIDTH - 1, yoffset);
+
 		// RX status block
 		if(m_lora_rx_busy) {
 			fill_color = EPAPER_COLOR_BLACK;
@@ -812,6 +828,8 @@ void redraw_display(bool full_update)
 		epaper_fb_move_to(gleft + 2, gbottom - 5);
 		epaper_fb_draw_string("RX", line_color);
 
+		keep_normal(gleft, gtop, gright, gbottom);
+
 		// TX status block
 		if(m_lora_tx_busy) {
 			fill_color = EPAPER_COLOR_BLACK;
@@ -835,6 +853,8 @@ void redraw_display(bool full_update)
 
 		epaper_fb_move_to(gleft + 2, gbottom - 5);
 		epaper_fb_draw_string("TX", line_color);
+
+		keep_normal(gleft, gtop, gright, gbottom);
 
 		epaper_fb_move_to(0, yoffset + 2);
 		epaper_fb_line_to(EPAPER_WIDTH, yoffset + 2, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
@@ -1459,6 +1479,11 @@ void redraw_display(bool full_update)
 	// inverted colors: the whole picture at once; a cleared screen (e.g. after shutdown) stays white
 	if(m_inverted && m_display_state != DISP_STATE_CLEAR) {
 		epaper_fb_invert();
+
+		// TX, RX and the battery look as in the normal mode
+		for(uint8_t i = 0; i < m_keep_normal_n; i++) {
+			epaper_fb_invert_rect(m_keep_normal[i].l, m_keep_normal[i].t, m_keep_normal[i].r, m_keep_normal[i].b);
+		}
 	}
 
 	epaper_update(full_update);
