@@ -4,3 +4,9 @@ _build/
 *~
 
 doc/*.html
+
+# fork additions
+src/owner_config.h
+test/screens/render_screens
+test/screens/render_screens.exe
+test/screens/out/

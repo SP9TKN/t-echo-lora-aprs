@@ -33,6 +33,10 @@
 #include "utils.h"
 #include "wall_clock.h"
 #include "bme280.h"
+#include "wx_calib.h"
+#include "stations.h"
+#include "messages.h"
+#include "time_base.h"
 
 #include "epaper.h"
 
@@ -62,8 +66,78 @@ extern aprs_rx_raw_data_t m_last_undecodable_data;
 extern uint64_t m_last_undecodable_timestamp;
 
 extern uint8_t m_display_rx_index;
+extern uint8_t m_display_msg_page;
 
 extern char m_passkey[6];
+
+#define MESSAGES_PER_PAGE 4
+
+/* ---------- units (metric / imperial) ---------- */
+
+#define M_PER_MI   1609.344f
+#define FT_PER_M   3.28084f
+
+static uint8_t m_units = DISPLAY_UNITS_METRIC;
+
+void display_set_units(uint8_t units)
+{
+	m_units = (units == DISPLAY_UNITS_IMPERIAL) ? DISPLAY_UNITS_IMPERIAL : DISPLAY_UNITS_METRIC;
+}
+
+uint8_t display_get_units(void)
+{
+	return m_units;
+}
+
+static bool imperial(void)
+{
+	return m_units == DISPLAY_UNITS_IMPERIAL;
+}
+
+/* altitude, e.g. "312.0 m" / "1023.6 ft" (without unit if unit == false) */
+static void format_altitude(char *s, size_t len, float meters, uint8_t decimals, bool unit)
+{
+	char v[16];
+	float value = imperial() ? meters * FT_PER_M : meters;
+	if(decimals == 0) {
+		snprintf(v, sizeof(v), "%d", (int)(value + ((value >= 0.0f) ? 0.5f : -0.5f)));
+	} else {
+		format_float(v, sizeof(v), value, decimals);
+	}
+	if(unit) {
+		snprintf(s, len, "%s %s", v, imperial() ? "ft" : "m");
+	} else {
+		snprintf(s, len, "%s", v);
+	}
+}
+
+/* short distance for lists: "850m", "1.2km" / "300ft", "12.3mi" */
+static void format_distance_short(char *s, size_t len, float meters)
+{
+	if(imperial()) {
+		if(meters < 0.1f * M_PER_MI) {
+			snprintf(s, len, "%dft", (int)(meters * FT_PER_M + 0.5f));
+		} else {
+			format_float(s, len, meters / M_PER_MI, 1);
+			strncat(s, "mi", len - strlen(s) - 1);
+		}
+	} else {
+		if(meters < 1000.0f) {
+			snprintf(s, len, "%dm", (int)(meters + 0.5f));
+		} else {
+			format_float(s, len, meters * 1e-3f, 1);
+			strncat(s, "km", len - strlen(s) - 1);
+		}
+	}
+}
+
+/* speed from m/s, e.g. "5.0 km/h" / "3.1 mph" */
+static void format_speed(char *s, size_t len, float mps, uint8_t decimals)
+{
+	char v[16];
+	format_float(v, sizeof(v), imperial() ? mps * 2.23694f : mps * 3.6f, decimals);
+	snprintf(s, len, "%s %s", v, imperial() ? "mph" : "km/h");
+}
 
 typedef struct {
 	float x;
@@ -170,6 +244,324 @@ static int format_timedelta(char *buf, size_t buf_len, uint32_t timedelta)
 		return snprintf(buf, buf_len, "%lud", timedelta/86400);
 	}
 }
+
+/* Text width without the 255 px limit of epaper_fb_calc_text_width(). */
+static uint16_t text_width16(const char *s)
+{
+	char chunk[17];
+	uint16_t width = 0;
+
+	while(*s) {
+		size_t n = strlen(s);
+		if(n > 16) {
+			n = 16;
+		}
+		memcpy(chunk, s, n);
+		chunk[n] = '\0';
+		width += epaper_fb_calc_text_width(chunk);
+		s += n;
+	}
+	return width;
+}
+
+
+/* Draw a text, shortened with ".." if it is wider than max_w. */
+static void draw_text_fit(const char *text, uint8_t x, uint8_t baseline, uint16_t max_w)
+{
+	char buf[MESSAGES_TEXT_MAX + 3];
+
+	size_t n = strlen(text);
+	if(n > MESSAGES_TEXT_MAX) {
+		n = MESSAGES_TEXT_MAX;
+	}
+	memcpy(buf, text, n);
+	buf[n] = '\0';
+
+	while(n > 0 && text_width16(buf) > max_w) {
+		n--;
+		buf[n] = '.';
+		buf[n + 1] = '.';
+		buf[n + 2] = '\0';
+	}
+
+	epaper_fb_move_to(x, baseline);
+	epaper_fb_draw_string(buf, EPAPER_COLOR_BLACK);
+}
+
+
+typedef struct {
+	int16_t l, t, r, b;
+} box_t;
+
+static bool box_overlaps(const box_t *a, const box_t *b)
+{
+	return a->l < b->r && b->l < a->r && a->t < b->b && b->t < a->b;
+}
+
+
+static void format_ring_radius(char *s, size_t len, uint16_t radius_100m)
+{
+	if(imperial()) {
+		format_float(s, len, radius_100m * 100.0f / M_PER_MI + 0.05f, 1); // miles, rounded to 0.1
+		return;
+	}
+
+	if(radius_100m % 10) {
+		format_float(s, len, radius_100m * 0.1f, 1);
+	} else {
+		snprintf(s, len, "%u", (unsigned)(radius_100m / 10));
+	}
+}
+
+
+/* "Circles" screen: rings around the own position and the heard stations
+ * (north up). The largest ring sets the scale. */
+static void draw_circles_screen(uint8_t top)
+{
+	const circles_config_t *cfg = circles_get();
+	char s[48];
+	char tmp[12];
+
+	// the largest ring fills the height below the status line, a few pixels from the edges
+	const int16_t cx = EPAPER_WIDTH / 2;
+	const int16_t cy = top + (EPAPER_HEIGHT - top) / 2;
+	const int16_t r_area = (EPAPER_HEIGHT - top) / 2 - 4;
+
+	float r_max_km = cfg->radius_100m[cfg->n_rings - 1] * 0.1f;
+	float px_per_km = (float)r_area / r_max_km;
+
+	for(uint8_t i = 0; i < cfg->n_rings; i++) {
+		int16_t r = (int16_t)(cfg->radius_100m[i] * 0.1f * px_per_km + 0.5f);
+		if(r >= 2) {
+			epaper_fb_move_to(cx, cy);
+			epaper_fb_circle((uint8_t)r, EPAPER_COLOR_BLACK);
+		}
+	}
+
+	// legend: ring radii (top left), north (top right)
+	s[0] = '\0';
+	for(uint8_t i = 0; i < cfg->n_rings; i++) {
+		format_ring_radius(tmp, sizeof(tmp), cfg->radius_100m[i]);
+		if(i) {
+			strcat(s, "/");
+		}
+		strcat(s, tmp);
+	}
+	strcat(s, imperial() ? " mi" : " km");
+
+	// the corner beside the largest ring holds about 50 px: otherwise show only the scale (largest ring)
+	uint8_t legend_w = epaper_fb_calc_text_width(s);
+	if(legend_w > 50) {
+		format_ring_radius(tmp, sizeof(tmp), cfg->radius_100m[cfg->n_rings - 1]);
+		snprintf(s, sizeof(s), "%s %s", tmp, imperial() ? "mi" : "km");
+		legend_w = epaper_fb_calc_text_width(s);
+	}
+	epaper_fb_move_to(0, top + 16);
+	epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
+
+	epaper_fb_move_to(EPAPER_WIDTH - 12, top + 16);
+	epaper_fb_draw_string("N", EPAPER_COLOR_BLACK);
+
+	if(!m_nmea_has_position) {
+		const char *t = "No GNSS position";
+		epaper_fb_move_to(cx - epaper_fb_calc_text_width(t) / 2, cy + 6);
+		epaper_fb_draw_string(t, EPAPER_COLOR_BLACK);
+		return;
+	}
+
+	// own position
+	epaper_fb_move_to(cx - 5, cy);
+	epaper_fb_line_to(cx + 5, cy, EPAPER_COLOR_BLACK);
+	epaper_fb_move_to(cx, cy - 5);
+	epaper_fb_line_to(cx, cy + 5, EPAPER_COLOR_BLACK);
+
+	// areas that labels must not cover
+	box_t used[STATIONS_MAX + 8];
+	uint8_t n_used = 0;
+	used[n_used++] = (box_t){0, top, legend_w + 2, top + 20};
+	used[n_used++] = (box_t){EPAPER_WIDTH - 14, top, EPAPER_WIDTH, top + 20};
+	used[n_used++] = (box_t){cx - 6, cy - 6, cx + 6, cy + 6};
+	// own speed (bottom left) and heading (bottom right), drawn after the stations
+	char speed_str[16];
+	char heading_str[8];
+	bool show_arrow = m_nmea_data.speed_heading_valid && m_nmea_data.speed >= 1.0f; // slower: heading is noise
+
+	if(m_nmea_data.speed_heading_valid) {
+		float v = imperial() ? m_nmea_data.speed * 2.23694f : m_nmea_data.speed * 3.6f;
+		snprintf(speed_str, sizeof(speed_str), "%d %s", (int)(v + 0.5f), imperial() ? "mph" : "km/h");
+	} else {
+		snprintf(speed_str, sizeof(speed_str), "-- %s", imperial() ? "mph" : "km/h");
+	}
+
+	if(show_arrow) {
+		snprintf(heading_str, sizeof(heading_str), "%d", (int)(m_nmea_data.heading + 0.5f) % 360);
+	} else {
+		snprintf(heading_str, sizeof(heading_str), "---");
+	}
+
+	int16_t speed_w = epaper_fb_calc_text_width(speed_str);
+	int16_t heading_w = epaper_fb_calc_text_width(heading_str);
+
+	used[n_used++] = (box_t){0, EPAPER_HEIGHT - 20, speed_w + 4, EPAPER_HEIGHT};
+	used[n_used++] = (box_t){EPAPER_WIDTH - 10 - heading_w, EPAPER_HEIGHT - 20, EPAPER_WIDTH, EPAPER_HEIGHT};
+	used[n_used++] = (box_t){EPAPER_WIDTH - 32, EPAPER_HEIGHT - 50, EPAPER_WIDTH, EPAPER_HEIGHT - 20}; // arrow
+
+	uint64_t now = time_base_get();
+
+	// newest stations first, so their labels win
+	for(uint8_t i = 0; i < stations_count(); i++) {
+		const station_t *st = stations_get(i);
+
+		if(cfg->max_age_min && (now - st->heard_ms) > (uint64_t)cfg->max_age_min * 60000ULL) {
+			continue;
+		}
+
+		float d_km = great_circle_distance_m(m_nmea_data.lat, m_nmea_data.lon, st->lat, st->lon) * 1e-3f;
+		float dir = direction_angle(m_nmea_data.lat, m_nmea_data.lon, st->lat, st->lon) * (3.14159265f / 180.0f);
+
+		float rr = d_km * px_per_km;
+		bool outside = rr > (float)r_area;
+		if(outside) {
+			rr = (float)r_area; // beyond the scale: hollow marker on the largest ring
+		}
+
+		float fx = rr * sinf(dir);
+		float fy = rr * cosf(dir);
+		int16_t x = cx + (int16_t)(fx + (fx >= 0.0f ? 0.5f : -0.5f));
+		int16_t y = cy - (int16_t)(fy + (fy >= 0.0f ? 0.5f : -0.5f));
+
+		if(x < 2 || x > EPAPER_WIDTH - 3 || y < top + 2 || y > EPAPER_HEIGHT - 3) {
+			continue;
+		}
+
+		if(outside) {
+			epaper_fb_draw_rect(x - 2, y - 2, x + 2, y + 2, EPAPER_COLOR_BLACK);
+		} else {
+			epaper_fb_fill_rect(x - 2, y - 2, x + 2, y + 3, EPAPER_COLOR_BLACK);
+		}
+
+		// label right of the marker, else left, above or below; skipped if all overlap something
+		// (box from 14 px above to 3 px below the text baseline)
+		int16_t w = epaper_fb_calc_text_width(st->call);
+		const int16_t baselines[4] = {y + 5, y + 5, y - 8, y + 19};
+		box_t candidates[4] = {
+			{x + 5,     y - 9,  x + 5 + w,     y + 8},
+			{x - 5 - w, y - 9,  x - 5,         y + 8},
+			{x - w / 2, y - 22, x - w / 2 + w, y - 5},
+			{x - w / 2, y + 5,  x - w / 2 + w, y + 22},
+		};
+
+		for(uint8_t c = 0; c < 4 && n_used < sizeof(used) / sizeof(used[0]); c++) {
+			const box_t *b = &candidates[c];
+			bool fits = (b->l >= 0) && (b->r <= EPAPER_WIDTH - 1) && (b->t >= top) && (b->b <= EPAPER_HEIGHT - 1);
+
+			for(uint8_t k = 0; fits && k < n_used; k++) {
+				if(box_overlaps(b, &used[k])) {
+					fits = false;
+				}
+			}
+
+			if(fits) {
+				epaper_fb_move_to(b->l, baselines[c]);
+				epaper_fb_draw_string(st->call, EPAPER_COLOR_BLACK);
+				used[n_used++] = *b;
+				break;
+			}
+		}
+	}
+
+	epaper_fb_move_to(0, EPAPER_HEIGHT - 4);
+	epaper_fb_draw_string(speed_str, EPAPER_COLOR_BLACK);
+
+	if(show_arrow) {
+		draw_compass_arrow(m_nmea_data.heading, EPAPER_WIDTH - 16, EPAPER_HEIGHT - 34, 12, EPAPER_COLOR_BLACK);
+	}
+	epaper_fb_move_to(EPAPER_WIDTH - 6 - heading_w, EPAPER_HEIGHT - 4);
+	epaper_fb_draw_string(heading_str, EPAPER_COLOR_BLACK);
+	epaper_fb_move_to(EPAPER_WIDTH - 3, EPAPER_HEIGHT - 15); // degree sign
+	epaper_fb_circle(2, EPAPER_COLOR_BLACK);
+}
+
+
+static void format_message_time(char *s, size_t len, const message_t *m)
+{
+	if(m->time_valid) {
+		struct tm t;
+		wall_clock_unix_to_local(m->time, &t, NULL, 0);
+		snprintf(s, len, "%02d:%02d", t.tm_hour, t.tm_min);
+	} else {
+		uint32_t now_s = (uint32_t)(time_base_get() / 1000);
+		format_timedelta(s, len, now_s - m->time);
+	}
+}
+
+
+/* "Messages" screen: 8 lines = 4 messages of 2 lines each, newest first.
+ * Line 1: direction (> sent, < received), call, time, state. Line 2: text. */
+static void draw_messages_screen(uint8_t top)
+{
+	const uint8_t step = 21;
+	const uint8_t base = top + 16;
+	char s[40];
+	char t[16];
+
+	uint8_t count = messages_count();
+
+	if(count == 0) {
+		epaper_fb_move_to(0, base);
+		epaper_fb_draw_string("No messages yet.", EPAPER_COLOR_BLACK);
+		epaper_fb_move_to(0, base + step);
+		epaper_fb_draw_string("Send them from", EPAPER_COLOR_BLACK);
+		epaper_fb_move_to(0, base + 2 * step);
+		epaper_fb_draw_string("the web panel.", EPAPER_COLOR_BLACK);
+		epaper_fb_move_to(0, base + 4 * step);
+		epaper_fb_draw_string(m_lora_rx_active ? "Receiver: on" : "Receiver: off", EPAPER_COLOR_BLACK);
+		return;
+	}
+
+	uint8_t pages = (count + MESSAGES_PER_PAGE - 1) / MESSAGES_PER_PAGE;
+	uint8_t page = m_display_msg_page % pages;
+
+	for(uint8_t k = 0; k < MESSAGES_PER_PAGE; k++) {
+		uint8_t idx = page * MESSAGES_PER_PAGE + k;
+		const message_t *m = messages_get(idx);
+		if(!m) {
+			break;
+		}
+
+		uint8_t header_base = base + 2 * k * step;
+		uint8_t text_base = header_base + step;
+
+		snprintf(s, sizeof(s), "%c%s", (m->dir == MESSAGES_DIR_OUT) ? '>' : '<', m->peer);
+		epaper_fb_move_to(0, header_base);
+		epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
+
+		format_message_time(t, sizeof(t), m);
+		if(m->dir == MESSAGES_DIR_OUT) {
+			switch(m->state) {
+				case MESSAGES_STATE_ACKED:    snprintf(s, sizeof(s), "%s ok", t); break;
+				case MESSAGES_STATE_REJECTED: snprintf(s, sizeof(s), "%s rej", t); break;
+				case MESSAGES_STATE_NO_ACK:   snprintf(s, sizeof(s), "%s fail", t); break;
+				default:
+					snprintf(s, sizeof(s), "%s %u/%u", t, (unsigned)m->tries, (unsigned)MESSAGES_TX_TRIES);
+					break;
+			}
+		} else {
+			snprintf(s, sizeof(s), "%s", t);
+		}
+
+		epaper_fb_move_to(EPAPER_WIDTH - epaper_fb_calc_text_width(s), header_base);
+		epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
+
+		draw_text_fit(m->text, 0, text_base, EPAPER_WIDTH);
+
+		if(k < MESSAGES_PER_PAGE - 1 && messages_get(idx + 1)) {
+			epaper_fb_move_to(0, text_base + 5);
+			epaper_fb_line_to(EPAPER_WIDTH - 1, text_base + 5, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
+		}
+	}
+}
+
 
 /**@brief Redraw the e-Paper display.
  */
@@ -482,7 +874,7 @@ void redraw_display(bool full_update)
 					epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 
 					epaper_fb_move_to(150, yoffset);
-					snprintf(s, sizeof(s), "%d", (int)(m_nmea_data.altitude + 0.5f));
+					format_altitude(s, sizeof(s), m_nmea_data.altitude, 0, false);
 					epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 				} else {
 					epaper_fb_draw_string("No fix :-(", EPAPER_COLOR_BLACK);
@@ -568,8 +960,8 @@ void redraw_display(bool full_update)
 					yoffset += line_height;
 					epaper_fb_move_to(0, yoffset);
 
-					format_float(tmp1, sizeof(tmp1), m_nmea_data.altitude, 1);
-					snprintf(s, sizeof(s), "Alt: %s m", tmp1);
+					format_altitude(tmp1, sizeof(tmp1), m_nmea_data.altitude, 1, true);
+					snprintf(s, sizeof(s), "Alt: %s", tmp1);
 					epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 
 					altitude_yoffset = yoffset;
@@ -588,10 +980,7 @@ void redraw_display(bool full_update)
 				epaper_fb_move_to(0, yoffset);
 
 				if(m_nmea_data.speed_heading_valid) {
-					float speed_kmph = m_nmea_data.speed * 3.6f;
-
-					format_float(tmp1, sizeof(tmp1), speed_kmph, 1);
-					snprintf(s, sizeof(s), "%s km/h", tmp1);
+					format_speed(s, sizeof(s), m_nmea_data.speed, 1);
 
 					epaper_fb_move_to(EPAPER_WIDTH - epaper_fb_calc_text_width(s), altitude_yoffset);
 					epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
@@ -658,12 +1047,7 @@ void redraw_display(bool full_update)
 									m_nmea_data.lat, m_nmea_data.lon,
 									entry->decoded.lat, entry->decoded.lon);
 
-							if(distance < 1000.0f) {
-								snprintf(s, sizeof(s), "%dm", (int)(distance + 0.5f));
-							} else {
-								format_float(s, sizeof(s), distance * 1e-3f, 1);
-								strcat(s, "km");
-							}
+							format_distance_short(s, sizeof(s), distance);
 
 							epaper_fb_move_to(60, yoffset - HISTORY_TEXT_BASE_OFFSET);
 							epaper_fb_draw_string(s, fg_color);
@@ -771,8 +1155,8 @@ void redraw_display(bool full_update)
 					yoffset += line_height;
 					epaper_fb_move_to(0, yoffset);
 
-					format_float(tmp1, sizeof(tmp1), entry->decoded.alt, 1);
-					snprintf(s, sizeof(s), "Alt: %s m", tmp1);
+					format_altitude(tmp1, sizeof(tmp1), entry->decoded.alt, 1, true);
+					snprintf(s, sizeof(s), "Alt: %s", tmp1);
 					epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 
 					uint8_t altitude_yoffset = yoffset; // store it for later use
@@ -798,8 +1182,8 @@ void redraw_display(bool full_update)
 								m_nmea_data.lat, m_nmea_data.lon,
 								entry->decoded.lat, entry->decoded.lon);
 
-						format_float(tmp1, sizeof(tmp1), distance / 1000.0f, 3);
-						snprintf(s, sizeof(s), "%s km", tmp1);
+						format_float(tmp1, sizeof(tmp1), imperial() ? distance / M_PER_MI : distance / 1000.0f, 3);
+						snprintf(s, sizeof(s), "%s %s", tmp1, imperial() ? "mi" : "km");
 
 						uint8_t text_width = epaper_fb_calc_text_width(s);
 
@@ -870,8 +1254,10 @@ void redraw_display(bool full_update)
 
 			case DISP_STATE_CLOCK_BME280:
 				{
+					// local time according to the configured time zone (UTC by default)
 					struct tm utc;
-					wall_clock_get_utc(&utc);
+					char tz_label[12];
+					wall_clock_get_local(&utc, tz_label, sizeof(tz_label));
 
 					if(bme280_is_present()) {
 						yoffset = EPAPER_HEIGHT / 4;
@@ -879,7 +1265,7 @@ void redraw_display(bool full_update)
 						yoffset = EPAPER_HEIGHT / 2;
 					}
 
-					snprintf(s, sizeof(s), "%02d:%02d", utc.tm_hour, utc.tm_min);
+					snprintf(s, sizeof(s), "%02d:%02d %s", utc.tm_hour, utc.tm_min, tz_label);
 					uint8_t textwidth = epaper_fb_calc_text_width(s);
 
 					epaper_fb_move_to(EPAPER_WIDTH/2 - textwidth/2, yoffset);
@@ -902,10 +1288,11 @@ void redraw_display(bool full_update)
 						yoffset += line_height;
 
 						epaper_fb_move_to(0, yoffset);
-						epaper_fb_draw_string("Temperature:", EPAPER_COLOR_BLACK);
+						epaper_fb_draw_string(wx_calib_is_active() ? "Temperature*:" : "Temperature:", EPAPER_COLOR_BLACK);
 
-						format_float(tmp1, sizeof(tmp1), bme280_get_temperature(), 2);
-						snprintf(s, sizeof(s), "%s C", tmp1);
+						float t_disp = wx_calib_temperature();
+						format_float(tmp1, sizeof(tmp1), imperial() ? t_disp * 1.8f + 32.0f : t_disp, 2);
+						snprintf(s, sizeof(s), "%s %s", tmp1, imperial() ? "F" : "C");
 
 						epaper_fb_move_to(EPAPER_WIDTH - epaper_fb_calc_text_width(s), yoffset);
 						epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
@@ -913,9 +1300,9 @@ void redraw_display(bool full_update)
 						yoffset += line_height;
 
 						epaper_fb_move_to(0, yoffset);
-						epaper_fb_draw_string("Humidity:", EPAPER_COLOR_BLACK);
+						epaper_fb_draw_string(wx_calib_is_active() ? "Humidity*:" : "Humidity:", EPAPER_COLOR_BLACK);
 
-						format_float(tmp1, sizeof(tmp1), bme280_get_humidity(), 2);
+						format_float(tmp1, sizeof(tmp1), wx_calib_humidity(), 2);
 						snprintf(s, sizeof(s), "%s %%", tmp1);
 
 						epaper_fb_move_to(EPAPER_WIDTH - epaper_fb_calc_text_width(s), yoffset);
@@ -924,15 +1311,39 @@ void redraw_display(bool full_update)
 						yoffset += line_height;
 
 						epaper_fb_move_to(0, yoffset);
-						epaper_fb_draw_string("Pressure:", EPAPER_COLOR_BLACK);
+						epaper_fb_draw_string(wx_calib_is_active() ? "Pressure*:" : "Pressure:", EPAPER_COLOR_BLACK);
 
-						format_float(tmp1, sizeof(tmp1), bme280_get_pressure(), 2);
-						snprintf(s, sizeof(s), "%s hPa", tmp1);
+						float p_disp = wx_calib_pressure();
+						format_float(tmp1, sizeof(tmp1), imperial() ? p_disp * 0.0295300f : p_disp, 2);
+						snprintf(s, sizeof(s), "%s %s", tmp1, imperial() ? "inHg" : "hPa");
 
 						epaper_fb_move_to(EPAPER_WIDTH - epaper_fb_calc_text_width(s), yoffset);
 						epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 
 						yoffset += line_height;
+					}
+				}
+				break;
+
+			case DISP_STATE_CIRCLES:
+				draw_circles_screen(yoffset - line_height + 1);
+				break;
+
+			case DISP_STATE_MESSAGES:
+				draw_messages_screen(yoffset - line_height + 1);
+				break;
+
+			case DISP_STATE_BOOTLOADER:
+				{
+					// stays on the e-paper while the bootloader runs
+					static const char *const lines[] = {
+						"Firmware update", "", "Copy the .uf2 file", "to the drive", "TECHOBOOT.", "",
+						"Reset: back to the", "current firmware.",
+					};
+					uint8_t base = yoffset - line_height + 17;
+					for(uint8_t i = 0; i < sizeof(lines) / sizeof(lines[0]); i++) {
+						epaper_fb_move_to(0, base + 21 * i);
+						epaper_fb_draw_string(lines[i], EPAPER_COLOR_BLACK);
 					}
 				}
 				break;

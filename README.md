@@ -1,3 +1,134 @@
+# T-Echo LoRa-APRS – SP9TKN fork
+
+Fork of [cfr34k/t-echo-lora-aprs](https://github.com/cfr34k/t-echo-lora-aprs), the LoRa-APRS firmware for the
+LilyGO T-Echo by Thomas Kolb (DL5TKL). It adds a web configurator, APRS text messages, a map of heard stations
+with your speed and heading, metric or imperial units, a temperature-dependent calibration of the BME280 sensor,
+a local time zone, firmware updates from the configurator and some fixes. Everything of the original firmware
+keeps working; the original documentation follows [below](#lora-aprs-firmware-for-lilygo-t-echo).
+
+Polish version of this page: [README.pl.md](README.pl.md).
+
+<img src="doc/photos/t-echo.jpg" width="420" alt="LilyGO T-Echo running this firmware">
+
+**Web configurator: <https://sp9tkn.github.io/t-echo-lora-aprs/>** – settings, messages, sensor calibration and
+firmware updates over Bluetooth, directly in Chrome or Edge (Windows, Android, macOS, Linux), no app to install.
+It also has a demo mode with a simulated T-Echo: <https://sp9tkn.github.io/t-echo-lora-aprs/#demo>.
+
+## What is new in this fork
+
+- **Web configurator** ([docs/index.html](docs/index.html)): callsign, comment, symbol, LoRa radio with presets
+  (Poland, Europe, United Kingdom), packet options, comment interval, time zone, units, Circles screen. Saves only
+  what changed, reads it back to verify, and tells whether a reset is needed. A progress bar shows every step of
+  the connection. Works from the hosted page or as a single local file.
+- **Firmware updates** in the configurator (tab *Firmware*): shows the version on the T-Echo and the latest
+  release, downloads the UF2 file and restarts the T-Echo into the UF2 bootloader over Bluetooth, with
+  step-by-step instructions. The T-Echo shows what to do while the TECHOBOOT drive is open.
+- **APRS messages**: the T-Echo receives messages addressed to it and acknowledges them, and sends messages typed
+  in the web configurator (up to 4 transmissions until the addressee acknowledges; the receiver is switched on by
+  itself while waiting). New screen **Messages** and a Messages tab in the configurator. The 16 newest messages
+  are kept in RAM.
+- **Circles screen**: your position in the middle, north up, up to 4 distance rings (default: one ring at 25 km,
+  set in the configurator) and the stations heard in the last hour (age limit adjustable), each with its
+  callsign; stations beyond the largest ring are drawn at the edge. Bottom left: your speed; bottom right: your
+  heading as an arrow and in degrees (shown above walking speed). The screen is refreshed with a partial refresh
+  when the speed or the heading (in 5° steps) changes, at most every 3 s.
+- **Metric or imperial units** (set in the configurator): altitude, speed, distances, temperature and pressure
+  on all screens. APRS packets keep the units the APRS specification prescribes.
+- **BME280 calibration**: a correction table (up to 16 points) indexed by the sensor temperature, for temperature,
+  humidity and pressure. Humidity can be recalculated physically for the corrected temperature (dew point).
+  Optional heating model: the temperature and humidity corrections only apply while the GNSS is powered and grow
+  as the T-Echo warms up (first-order model with a configurable time constant); the pressure correction always
+  applies. Corrected values are marked with `*` on the weather screen and used in the APRS weather report.
+  The configurator shows the live sensor readings and helps to add measurement points.
+- **Time zone** for the clock screen: UTC, CET/CEST with automatic EU daylight saving time or a fixed offset
+  (menu *GNSS Utilities → Time zone*); in the configurator any offset, with or without EU daylight saving time.
+  APRS packets stay in UTC.
+- **Comment interval**: automatic (as before), in every frame or in every n-th frame
+  (menu *APRS Config → Advanced → Comment*).
+- **Keep GNSS powered** is remembered after shutdown and reset.
+- **Polish LoRa-APRS parameters**: updating from a build of the `settings_for_poland` branch (434.855 MHz, SF9,
+  CR 4/7) keeps these modulation parameters instead of falling back to SF12.
+- Fixes: flash garbage collection for the settings storage (settings could stop saving), a failed settings write
+  no longer blocks all further writes, a new LoRa packet no longer overwrites the buffer of a transmission in
+  progress.
+- Windows build script ([build_win.ps1](build_win.ps1)) and a screen renderer ([test/screens](test/screens)) that
+  draws every screen with the real display code (the pictures below).
+
+## Screens
+
+| | | | |
+|:-:|:-:|:-:|:-:|
+| <img src="doc/screenshots/rendered/01_startup.png" width="190"><br>Start screen | <img src="doc/screenshots/rendered/02_gnss_status.png" width="190"><br>GNSS status | <img src="doc/screenshots/rendered/03_tracker.png" width="190"><br>Tracker | <img src="doc/screenshots/rendered/04_rx_overview.png" width="190"><br>Received packets |
+| <img src="doc/screenshots/rendered/05_rx_detail.png" width="190"><br>Packet details | <img src="doc/screenshots/rendered/06_clock_weather.png" width="190"><br>Clock (local time) and corrected weather | <img src="doc/screenshots/rendered/07_circles.png" width="190"><br>**Circles** (new) | <img src="doc/screenshots/rendered/08_messages.png" width="190"><br>**Messages** (new) |
+| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>Bluetooth pairing PIN | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Main menu | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>GNSS Utilities with **Time zone** | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
+| <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced with **Comment** interval | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Firmware update** (new) | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Clock and weather, **imperial** |
+| <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperial** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperial** | | |
+
+The pictures are rendered by [test/screens](test/screens) from the firmware's own drawing code; callsigns and
+positions are made up. Messages screen: 8 lines = the 4 newest messages, `>` sent, `<` received, then the time
+and the state (`2/4` = second transmission, `ok` = acknowledged, `rej` = rejected, `fail` = no answer); the touch
+button shows older messages. Circles screen: hollow squares are stations beyond the largest ring.
+
+## Web configurator
+
+| | | | |
+|:-:|:-:|:-:|:-:|
+| <img src="doc/screenshots/web/web_settings.png" width="210"><br>Settings | <img src="doc/screenshots/web/web_messages.png" width="210"><br>Messages | <img src="doc/screenshots/web/web_calibration.png" width="210"><br>Sensor calibration | <img src="doc/screenshots/web/web_firmware.png" width="210"><br>Firmware |
+
+1. **Pair once** (saving settings needs a paired connection; the T-Echo shows a 6-digit PIN):
+   - Windows: *Settings → Bluetooth & devices → Add device → Bluetooth → "T-Echo …"* and enter the PIN.
+   - Android: the phone asks for the PIN at the first settings read.
+2. Open <https://sp9tkn.github.io/t-echo-lora-aprs/> in Chrome or Edge (or the local file `docs/index.html` on a
+   PC; on Android the page has to come from an https address). On iPhone use the Bluefy browser.
+3. Click **Connect to T-Echo**. A progress bar shows every step; all settings are read automatically.
+
+## Installation
+
+Download the UF2 files from [Releases](https://github.com/SP9TKN/t-echo-lora-aprs/releases) (or in the
+configurator, tab *Firmware*) and put the T-Echo into the bootloader: press reset twice quickly, or, once this
+firmware runs, use *Restart into bootloader* in the configurator. A drive *TECHOBOOT* appears; copy the file onto
+it:
+
+- `t-echo-lora-aprs-with-sd-….uf2` for the first installation (includes SoftDevice S140 7.2.0),
+- `t-echo-lora-aprs-….uf2` for updates of this or the original firmware v1.x.
+
+**Back up `CURRENT.UF2` from the TECHOBOOT drive first.** Your settings (callsign, comment, frequency, calibration,
+…) are kept: they live in a flash area that the bootloader does not touch.
+
+## Additions to the Bluetooth settings interface
+
+| ID | Content |
+|---|---|
+| `0x09` | BME280 correction table (format in [src/wx_calib.h](src/wx_calib.h)) |
+| `0x0A` | time zone: int16 offset in minutes, uint8 DST rule (0 none, 1 EU) |
+| `0x0B` | comment interval: 0 automatic, n = every n-th position frame |
+| `0x0C` | Circles screen: number of rings, station age limit, ring radii in 0.1 km |
+| `0x0D` | units on the display: 0 metric, 1 imperial |
+| `0x20` (virtual) | live BME280 readout, firmware capabilities, warm-up level |
+| `0x21` (virtual) | message list (select: summary, write index: one message) |
+| `0x22` (virtual) | send a message (`ADDRESSEE\0text`) |
+| `0x23` (virtual) | receiver on/off |
+| `0x24` (virtual) | firmware version (select) |
+| `0x25` (virtual) | write `0x57`: restart into the UF2 bootloader |
+
+Details are in [src/settings.h](src/settings.h).
+
+## Building
+
+- Windows: `powershell -ExecutionPolicy Bypass -File build_win.ps1 -Clean` (needs xPack arm-none-eabi-gcc 9.3.1,
+  MSYS2 make and Python; see the comments in the script). Newer GCC versions fail on warnings in the nRF5 SDK.
+- Linux: as described in the original documentation below.
+- Screen pictures: `cd test/screens && make && mkdir -p out/raw && ./render_screens out` (needs zlib).
+
+## License
+
+MIT, like the original project; `main.c` is under Nordic Semiconductor's license, see [COPYING](COPYING).
+Changes in this fork © 2026 SP9TKN, also under the MIT license.
+
+**Tools:** developed with [Claude Code](https://claude.com/claude-code).
+
+---
+
 # LoRa-APRS firmware for Lilygo T-Echo
 
 > [!IMPORTANT]

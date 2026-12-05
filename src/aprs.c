@@ -90,6 +90,14 @@ static char m_table;
 static char m_icon;
 static char m_comment[APRS_MAX_COMMENT_LEN+1];
 
+/* content of the next APRS text message frame (see aprs_build_message_frame()) */
+static char m_msg_addressee[10];
+static char m_msg_text[68];
+static char m_msg_no[6];
+
+/* 0: automatic comment interval (see update_info_field()), n: every n-th position frame */
+static uint8_t m_comment_every_n = 0;
+
 static char m_error_message[256];
 
 static uint32_t m_config_flags;
@@ -398,25 +406,35 @@ static bool update_info_field(const aprs_args_t *args)
 		}
 	}
 
-	/* check conditions for adding comment:
+	/* check conditions for adding comment. Automatic mode (m_comment_every_n == 0):
 	 * - do not transmit before a minimum amount of time has passed since the last comment.
 	 * - a minimum number of packets has been transmitted since the last comment.
 	 * - always add the comment if a maximum amount of time has passed.
+	 * Fixed mode: the first position frame after the tracker start, then every n-th frame
+	 * (frame_id counts position frames from 1 after each tracker start).
 	 */
 	packets_since_last_comment++;
 
 	uint64_t time_since_last_comment = now - time_comment_added;
-	bool add_comment =
-		((time_since_last_comment >= MIN_COMMENT_INTERVAL_TIME_MS)
-		 && (packets_since_last_comment > MIN_COMMENT_INTERVAL_PACKETS))
-		|| (time_since_last_comment >= MAX_COMMENT_INTERVAL_TIME_MS);
+	bool add_comment;
+
+	if(m_comment_every_n == 0) {
+		add_comment =
+			((time_since_last_comment >= MIN_COMMENT_INTERVAL_TIME_MS)
+			 && (packets_since_last_comment > MIN_COMMENT_INTERVAL_PACKETS))
+			|| (time_since_last_comment >= MAX_COMMENT_INTERVAL_TIME_MS);
+	} else {
+		add_comment = (args->frame_id <= 1) || (((args->frame_id - 1) % m_comment_every_n) == 0);
+	}
 
 	if(add_comment) {
 		/* reset time and packet counters */
 		packets_since_last_comment = 0;
 		time_comment_added = now;
+	}
 
-		/* add comment */
+	if(add_comment && (m_comment[0] != '\0')) {
+		/* add comment (an empty comment would only leave a double space) */
 		if (!first_entry && infoptr < info_end-1) {
 			*infoptr++ = ' ';
 		}
@@ -557,6 +575,16 @@ void aprs_set_comment(const char *comment)
 	strncpy(m_comment, comment, APRS_MAX_COMMENT_LEN);
 }
 
+void aprs_set_comment_interval(uint8_t every_n_frames)
+{
+	m_comment_every_n = every_n_frames;
+}
+
+uint8_t aprs_get_comment_interval(void)
+{
+	return m_comment_every_n;
+}
+
 bool aprs_can_build_frame(void)
 {
 	return (m_src[0] != '\0') && (m_dest[0] != '\0');
@@ -655,6 +683,17 @@ size_t aprs_build_frame(uint8_t *frame, const aprs_args_t *args, aprs_packet_typ
 				break;
 			}
 
+		case APRS_PACKET_TYPE_MESSAGE:
+			// APRS text message: addressee padded to 9 characters
+			{
+				int ret = snprintf((char*)m_info, sizeof(m_info), ":%-9s:%s%s%s",
+						m_msg_addressee, m_msg_text, m_msg_no[0] ? "{" : "", m_msg_no);
+				if(ret < 0 || (size_t)ret >= sizeof(m_info)) {
+					return 0;
+				}
+			}
+			break;
+
 		default:
 			// unsupported packet type
 			return 0;
@@ -680,6 +719,21 @@ size_t aprs_build_frame(uint8_t *frame, const aprs_args_t *args, aprs_packet_typ
 	*frameptr = '\0';
 
 	return (size_t)(frameptr - frame);
+}
+
+
+size_t aprs_build_message_frame(uint8_t *frame, const char *addressee, const char *text, const char *msgno)
+{
+	strncpy(m_msg_addressee, addressee, sizeof(m_msg_addressee) - 1);
+	m_msg_addressee[sizeof(m_msg_addressee) - 1] = '\0';
+
+	strncpy(m_msg_text, text, sizeof(m_msg_text) - 1);
+	m_msg_text[sizeof(m_msg_text) - 1] = '\0';
+
+	strncpy(m_msg_no, msgno ? msgno : "", sizeof(m_msg_no) - 1);
+	m_msg_no[sizeof(m_msg_no) - 1] = '\0';
+
+	return aprs_build_frame(frame, NULL, APRS_PACKET_TYPE_MESSAGE);
 }
 
 
@@ -994,6 +1048,7 @@ static bool aprs_parse_text_frame(const uint8_t *frame, size_t len, aprs_frame_t
 		case '=':
 			// position without timestamp
 			ret = parse_location_and_symbol(textframe, result);
+			result->has_pos = (ret >= 0);
 			break;
 
 		case '/':
@@ -1002,6 +1057,7 @@ static bool aprs_parse_text_frame(const uint8_t *frame, size_t len, aprs_frame_t
 			textframe += 7; // skip the timestamp for now
 
 			ret = parse_location_and_symbol(textframe, result);
+			result->has_pos = (ret >= 0);
 			break;
 
 		/* The following types cannot be parsed, but the information field is

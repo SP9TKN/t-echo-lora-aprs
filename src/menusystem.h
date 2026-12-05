@@ -45,6 +45,8 @@ typedef enum
 	MENUSYSTEM_EVT_APRS_SYMBOL_CHANGED,
 	MENUSYSTEM_EVT_LORA_POWER_CHANGED,
 	MENUSYSTEM_EVT_APRS_FLAGS_CHANGED,
+	MENUSYSTEM_EVT_TIMEZONE_CHANGED,
+	MENUSYSTEM_EVT_COMMENT_INTERVAL_CHANGED,
 	MENUSYSTEM_EVT_SHUTDOWN,
 } menusystem_evt_t;
 
@@ -66,6 +68,17 @@ typedef union
 	{
 		lora_pwr_t power;
 	} lora_power;
+
+	struct
+	{
+		int16_t offset_min; /**< standard time offset to UTC in minutes */
+		uint8_t dst_rule;   /**< wall_clock_dst_rule_t */
+	} time_zone;
+
+	struct
+	{
+		uint8_t every_n; /**< 0 = automatic, n = every n-th position frame */
+	} comment_interval;
 } menusystem_evt_data_t;
 
 /** @brief Inputs (commands) to the menu system. */

@@ -52,9 +52,70 @@ typedef enum
 	SETTINGS_ID_LAST_BLE_SYMBOL  = 0x0006,
 	SETTINGS_ID_RF_FREQUENCY     = 0x0007,
 	SETTINGS_ID_LORA_MOD_CONFIG  = 0x0008,
+	SETTINGS_ID_WX_CALIB         = 0x0009, // BME280 correction table, see wx_calib.h
+	SETTINGS_ID_TIMEZONE         = 0x000A, // local time zone for the clock display, see wall_clock.h
+	SETTINGS_ID_COMMENT_INTERVAL = 0x000B, // uint8: 0 = automatic, n = comment in every n-th position frame
+	SETTINGS_ID_CIRCLES          = 0x000C, // rings of the "Circles" screen, see stations.h
+	SETTINGS_ID_UNITS            = 0x000D, // uint8: units on the display, 0 metric, 1 imperial (display.h)
 
 	SETTINGS_NUM_IDS
 } settings_id_t;
+
+/**@brief Virtual (read-only, not stored) setting IDs on the BLE settings interface.
+ *
+ * SETTINGS_VIRTUAL_ID_WX_LIVE returns the latest BME280 readout (32 bytes):
+ *   [0]     status: bit0 BME280 present, bit1 readout available,
+ *                   bit2 correction active, bit3 tracker running
+ *                   bit4 GNSS powered (the device heats itself)
+ *   [1]     firmware capabilities, see SETTINGS_WX_LIVE_CAP_*
+ *   [2..3]  uint16 warm-up level of the heating model, 0..10000 = 0..100 %
+ *   [4..15]  float raw temperature [degC], raw humidity [%rH], raw pressure [hPa]
+ *   [16..27] float corrected temperature, humidity, pressure
+ *   [28..31] uint32 age of the readout [ms] (0xFFFFFFFF if none)
+ */
+#define SETTINGS_VIRTUAL_ID_WX_LIVE  0x20
+
+/** Capability bits in byte 1 of the SETTINGS_VIRTUAL_ID_WX_LIVE response,
+ *  so a configuration client can tell which settings this firmware knows. */
+#define SETTINGS_WX_LIVE_CAP_TIMEZONE   0x01 // SETTINGS_ID_TIMEZONE is supported
+#define SETTINGS_WX_LIVE_CAP_GNSS_KEEP  0x02 // APRS flag bit 10 restores "Keep GNSS powered"
+#define SETTINGS_WX_LIVE_CAP_COMMENT    0x04 // SETTINGS_ID_COMMENT_INTERVAL is supported
+#define SETTINGS_WX_LIVE_CAP_HEATING    0x08 // WX_CALIB_FLAG_HEATING and the warm-up time constant
+#define SETTINGS_WX_LIVE_CAP_MESSAGES   0x10 // APRS messages (virtual IDs 0x21..0x23)
+#define SETTINGS_WX_LIVE_CAP_CIRCLES    0x20 // SETTINGS_ID_CIRCLES and the "Circles" screen
+#define SETTINGS_WX_LIVE_CAP_UNITS      0x40 // SETTINGS_ID_UNITS
+#define SETTINGS_WX_LIVE_CAP_FIRMWARE   0x80 // firmware version and restart into the bootloader (0x24, 0x25)
+
+/**@brief APRS messages over the BLE settings interface.
+ *
+ * SETTINGS_VIRTUAL_ID_MESSAGES
+ *   select (no data): summary, 8 bytes:
+ *     [0] stored messages, [1] outgoing messages waiting for an ack,
+ *     [2..5] uint32 change counter (changes on new messages and state changes),
+ *     [6] bit0 receiver on, bit1 receiver switched on only for acks, bit2 own callsign set
+ *     [7] reserved
+ *   write [index] (0 = newest): one message:
+ *     [0] stored messages, [1] index, [2..5] uint32 sequence number,
+ *     [6] direction (0 in, 1 out), [7] state (messages_state_t), [8] transmissions,
+ *     [9] bit0 time is UNIX time, [10..13] uint32 time,
+ *     then peer, message number and text, each terminated by '\0'
+ *
+ * SETTINGS_VIRTUAL_ID_SEND_MESSAGE
+ *   write "ADDRESSEE\0text": queue a message; answer uint32 sequence number,
+ *   on error one byte: 1 addressee, 2 text, 3 no own callsign, 4 too many pending
+ *
+ * SETTINGS_VIRTUAL_ID_RECEIVER
+ *   select: [0] receiver on; write [0|1]: switch the receiver off/on
+ */
+#define SETTINGS_VIRTUAL_ID_MESSAGES      0x21
+#define SETTINGS_VIRTUAL_ID_SEND_MESSAGE  0x22
+#define SETTINGS_VIRTUAL_ID_RECEIVER      0x23
+
+/**@brief Firmware: SETTINGS_VIRTUAL_ID_VERSION select returns the version string
+ * (as shown in Info); writing [0x57] to SETTINGS_VIRTUAL_ID_BOOTLOADER shows an
+ * instruction on the display and restarts into the UF2 bootloader (TECHOBOOT drive). */
+#define SETTINGS_VIRTUAL_ID_VERSION       0x24
+#define SETTINGS_VIRTUAL_ID_BOOTLOADER    0x25
 
 /**@brief Events sent via the callback function.
  */

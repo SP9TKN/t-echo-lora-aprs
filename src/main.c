@@ -47,6 +47,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 #include <string.h>
+#include <strings.h>
 #include <math.h>
 
 #include "app_button.h"
@@ -99,6 +100,9 @@
 #include "menusystem.h"
 #include "display.h"
 #include "bme280.h"
+#include "wx_calib.h"
+#include "stations.h"
+#include "messages.h"
 
 #include "aprs.h"
 
@@ -152,6 +156,7 @@ BLE_ADVERTISING_DEF(m_advertising);                                             
 APP_TIMER_DEF(m_backlight_timer);
 APP_TIMER_DEF(m_lowspeed_tick_timer);
 APP_TIMER_DEF(m_startup_timer);
+APP_TIMER_DEF(m_messages_timer);
 
 static uint16_t m_conn_handle = BLE_CONN_HANDLE_INVALID;                        /**< Handle of the current connection. */
 
@@ -160,6 +165,8 @@ static bool m_epaper_force_full_refresh = false;                                
 
 static bool m_bme280_updated = false;
 static uint64_t m_bme280_next_readout_time = 0;
+static bool m_bme280_has_readout = false;          /**< At least one readout completed since reset. */
+static uint64_t m_bme280_last_readout_time = 0;    /**< time_base_get() of the last completed readout. */
 
 uint8_t  m_bat_percent;
 uint16_t m_bat_millivolt;
@@ -168,11 +175,12 @@ nmea_data_t m_nmea_data;
 bool m_nmea_has_position = false;
 
 #define DISP_CYCLE_FIRST   DISP_STATE_GPS
-#define DISP_CYCLE_LAST    DISP_STATE_CLOCK_BME280
+#define DISP_CYCLE_LAST    DISP_STATE_MESSAGES
 
 display_state_t m_display_state = DISP_STATE_STARTUP;
 display_state_t m_prev_display_state = DISP_CYCLE_FIRST;
 uint8_t         m_display_rx_index = 0;
+uint8_t         m_display_msg_page = 0; // page of the messages screen (4 messages each)
 
 aprs_rx_raw_data_t m_last_undecodable_data;
 uint64_t m_last_undecodable_timestamp;
@@ -183,6 +191,26 @@ bool m_lora_tx_busy = false;
 bool m_lora_rx_active = false;
 bool m_tracker_active = false;
 bool m_gnss_keep_active = false;
+
+/* Optional built-in BME280 calibration for one specific T-Echo: if src/owner_config.h
+ * exists (it is not part of the repository), it defines OWNER_DEVICEADDR0 (FICR
+ * DEVICEADDR[0] of that T-Echo) and OWNER_CALIB (a table in the wx_calib.h format).
+ * The table is applied and stored once, only on that T-Echo and only if it has no
+ * table yet. */
+#if defined(__has_include)
+#if __has_include("owner_config.h")
+#include "owner_config.h"
+#define HAVE_OWNER_CALIB 1
+#endif
+#endif
+
+static bool m_store_pl_mod = false;      // store the Polish modulation (migration from the "Poland" v1.1 build)
+static bool m_store_owner_calib = false; // store the built-in calibration table (owner_config.h)
+
+static volatile bool m_messages_tick = false; // set once per second by m_messages_timer
+static bool m_bootloader_requested = false;   // restart into the UF2 bootloader once the display shows the hint
+static uint64_t m_bootloader_request_time = 0;
+static bool m_msg_rx_hold = false;            // receiver switched on only to catch message acks
 
 char m_passkey[6];
 
@@ -306,6 +334,14 @@ static void cb_startup_timer(void *arg)
 }
 
 
+/**@brief Message timer: (re)transmissions and acks are handled in the main loop.
+ */
+static void cb_messages_timer(void *arg)
+{
+	m_messages_tick = true;
+}
+
+
 /**@brief Function for the Timer initialization.
  *
  * @details Initializes the timer module. This creates and starts application timers.
@@ -325,6 +361,9 @@ static void timers_init(void)
 	APP_ERROR_CHECK(err_code);
 
 	err_code = app_timer_create(&m_startup_timer, APP_TIMER_MODE_SINGLE_SHOT, cb_startup_timer);
+	APP_ERROR_CHECK(err_code);
+
+	err_code = app_timer_create(&m_messages_timer, APP_TIMER_MODE_REPEATED, cb_messages_timer);
 	APP_ERROR_CHECK(err_code);
 }
 
@@ -419,6 +458,411 @@ static void notify_current_setting_value(settings_id_t id, bool op_success)
 }
 
 
+static void put_f32(uint8_t *p, float v)
+{
+	memcpy(p, &v, sizeof(v)); // nRF52 is little endian
+}
+
+
+/**@brief Send the latest raw and corrected BME280 values (see SETTINGS_VIRTUAL_ID_WX_LIVE). */
+static void notify_wx_live(void)
+{
+	uint8_t value[32];
+	memset(value, 0, sizeof(value));
+
+	// keep the values fresh while a client is watching (rate-limited, only if powered)
+	readout_bme280_if_already_powered();
+
+	bool present = bme280_is_present();
+
+	value[0] = (present ? 0x01 : 0)
+		| (m_bme280_has_readout ? 0x02 : 0)
+		| (wx_calib_is_active() ? 0x04 : 0)
+		| (m_tracker_active ? 0x08 : 0)
+		| (wx_calib_is_heating() ? 0x10 : 0);
+
+	value[1] = SETTINGS_WX_LIVE_CAP_TIMEZONE | SETTINGS_WX_LIVE_CAP_GNSS_KEEP
+		| SETTINGS_WX_LIVE_CAP_COMMENT | SETTINGS_WX_LIVE_CAP_HEATING
+		| SETTINGS_WX_LIVE_CAP_MESSAGES | SETTINGS_WX_LIVE_CAP_CIRCLES
+		| SETTINGS_WX_LIVE_CAP_UNITS | SETTINGS_WX_LIVE_CAP_FIRMWARE;
+
+	// warm-up level of the heating model (one value for the corrections and the client)
+	float heat_level = wx_calib_heat_level(time_base_get());
+	uint16_t level = (uint16_t)(heat_level * 10000.0f + 0.5f);
+	value[2] = level & 0xFF;
+	value[3] = level >> 8;
+
+	uint32_t age_ms = 0xFFFFFFFF;
+
+	if(present && m_bme280_has_readout) {
+		float t_raw  = bme280_get_temperature();
+		float rh_raw = bme280_get_humidity();
+		float p_raw  = bme280_get_pressure();
+		float t, rh, p;
+
+		wx_calib_apply_level(heat_level, t_raw, rh_raw, p_raw, &t, &rh, &p);
+
+		put_f32(value +  4, t_raw);
+		put_f32(value +  8, rh_raw);
+		put_f32(value + 12, p_raw);
+		put_f32(value + 16, t);
+		put_f32(value + 20, rh);
+		put_f32(value + 24, p);
+
+		uint64_t age = time_base_get() - m_bme280_last_readout_time;
+		age_ms = (age > 0xFFFFFFFE) ? 0xFFFFFFFE : (uint32_t)age;
+	}
+
+	memcpy(value + 28, &age_ms, sizeof(age_ms));
+
+	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+			SETTINGS_VIRTUAL_ID_WX_LIVE, true, value, sizeof(value));
+}
+
+
+/* ---------- APRS messages: radio interface, BLE access, periodic processing ---------- */
+
+static void msg_io_get_own_call(char *buf, size_t buf_len)
+{
+	if(aprs_can_build_frame()) {
+		aprs_get_source(buf, buf_len);
+	} else {
+		buf[0] = '\0';
+	}
+}
+
+
+static ret_code_t msg_io_transmit(const char *addressee, const char *text, const char *msgno)
+{
+	if(m_shutdown_flags != 0) {
+		return NRF_ERROR_INVALID_STATE;
+	}
+
+	uint8_t frame[APRS_MAX_FRAME_LEN];
+	size_t len = aprs_build_message_frame(frame, addressee, text, msgno);
+	if(len == 0 || len > 255) {
+		return NRF_ERROR_INTERNAL;
+	}
+
+	return lora_send_packet(frame, (uint8_t)len);
+}
+
+
+static bool msg_io_get_unix_time(uint32_t *unix_time)
+{
+	if(!wall_clock_is_valid()) {
+		return false;
+	}
+
+	*unix_time = (uint32_t)wall_clock_get_unix();
+	return true;
+}
+
+
+static const messages_io_t m_messages_io = {
+	.get_own_call  = msg_io_get_own_call,
+	.transmit      = msg_io_transmit,
+	.get_unix_time = msg_io_get_unix_time,
+};
+
+
+/* Random start for the APRS message numbers, so numbers are not reused after a restart. */
+static uint32_t message_number_seed(void)
+{
+	uint32_t seed = 0;
+	uint8_t available = 0;
+
+	if(sd_rand_application_bytes_available_get(&available) == NRF_SUCCESS && available >= sizeof(seed)) {
+		if(sd_rand_application_vector_get((uint8_t*)&seed, sizeof(seed)) == NRF_SUCCESS) {
+			return seed;
+		}
+	}
+
+	return NRF_FICR->DEVICEADDR[0] ^ app_timer_cnt_get();
+}
+
+
+static void notify_messages_summary(void)
+{
+	uint8_t value[8];
+	uint32_t changes = messages_change_count();
+	char own_call[16];
+
+	msg_io_get_own_call(own_call, sizeof(own_call));
+
+	value[0] = messages_count();
+	value[1] = messages_pending_count();
+	memcpy(value + 2, &changes, sizeof(changes));
+	value[6] = (m_lora_rx_active ? 0x01 : 0) | (m_msg_rx_hold ? 0x02 : 0) | (own_call[0] ? 0x04 : 0);
+	value[7] = 0;
+
+	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+			SETTINGS_VIRTUAL_ID_MESSAGES, true, value, sizeof(value));
+}
+
+
+static void notify_message_entry(uint8_t index)
+{
+	const message_t *m = messages_get(index);
+	if(!m) {
+		aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+				SETTINGS_VIRTUAL_ID_MESSAGES, false, NULL, 0);
+		return;
+	}
+
+	uint8_t value[14 + sizeof(m->peer) + sizeof(m->msgno) + sizeof(m->text)];
+	size_t len = 0;
+
+	value[len++] = messages_count();
+	value[len++] = index;
+	memcpy(value + len, &m->seq, 4);
+	len += 4;
+	value[len++] = m->dir;
+	value[len++] = m->state;
+	value[len++] = m->tries;
+	value[len++] = m->time_valid ? 0x01 : 0;
+	memcpy(value + len, &m->time, 4);
+	len += 4;
+
+	const char *strings[3] = {m->peer, m->msgno, m->text};
+	for(uint8_t i = 0; i < 3; i++) {
+		size_t n = strlen(strings[i]) + 1;
+		memcpy(value + len, strings[i], n);
+		len += n;
+	}
+
+	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+			SETTINGS_VIRTUAL_ID_MESSAGES, true, value, (uint16_t)len);
+}
+
+
+static void notify_receiver_state(void)
+{
+	uint8_t value = m_lora_rx_active ? 1 : 0;
+
+	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+			SETTINGS_VIRTUAL_ID_RECEIVER, true, &value, 1);
+}
+
+
+/* Queue a message from the BLE client: data = "ADDRESSEE\0text". */
+static void handle_send_message(const uint8_t *data, size_t len)
+{
+	char to[MESSAGES_CALL_MAX + 1];
+	char text[MESSAGES_TEXT_MAX + 1];
+	uint8_t code = 0;
+
+	const uint8_t *sep = memchr(data, '\0', len);
+	if(!sep || sep == data || (size_t)(sep - data) > MESSAGES_CALL_MAX) {
+		code = 1;
+	} else {
+		size_t to_len = (size_t)(sep - data);
+		memcpy(to, data, to_len);
+		to[to_len] = '\0';
+
+		const uint8_t *text_start = sep + 1;
+		size_t text_len = len - to_len - 1;
+		const uint8_t *text_end = memchr(text_start, '\0', text_len);
+		if(text_end) {
+			text_len = (size_t)(text_end - text_start);
+		}
+
+		if(text_len == 0 || text_len > MESSAGES_TEXT_MAX) {
+			code = 2;
+		} else {
+			memcpy(text, text_start, text_len);
+			text[text_len] = '\0';
+		}
+	}
+
+	uint32_t seq = 0;
+	if(code == 0) {
+		switch(messages_send(to, text, time_base_get(), &seq)) {
+			case NRF_SUCCESS:             break;
+			case NRF_ERROR_INVALID_PARAM: code = 1; break;
+			case NRF_ERROR_INVALID_DATA:  code = 2; break;
+			case NRF_ERROR_INVALID_STATE: code = 3; break;
+			case NRF_ERROR_NO_MEM:        code = 4; break;
+			default:                      code = 5; break;
+		}
+	}
+
+	if(code != 0) {
+		aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+				SETTINGS_VIRTUAL_ID_SEND_MESSAGE, false, &code, 1);
+		return;
+	}
+
+	// listen for the ack: the receiver stays on until the message is answered
+	if(!m_lora_rx_active) {
+		cb_menusystem(MENUSYSTEM_EVT_RX_ENABLE, NULL);
+		m_msg_rx_hold = true;
+	}
+
+	m_messages_tick = true; // transmit right away
+
+	if(m_display_state == DISP_STATE_MESSAGES) {
+		m_display_msg_page = 0;
+		m_epaper_update_requested = true;
+	}
+
+	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+			SETTINGS_VIRTUAL_ID_SEND_MESSAGE, true, (const uint8_t*)&seq, sizeof(seq));
+}
+
+
+static void handle_virtual_setting_write(uint8_t id, const uint8_t *data, size_t len)
+{
+	switch(id) {
+		case SETTINGS_VIRTUAL_ID_MESSAGES:
+			notify_message_entry(data[0]);
+			break;
+
+		case SETTINGS_VIRTUAL_ID_SEND_MESSAGE:
+			handle_send_message(data, len);
+			break;
+
+		case SETTINGS_VIRTUAL_ID_RECEIVER:
+			if(data[0] && !m_lora_rx_active) {
+				cb_menusystem(MENUSYSTEM_EVT_RX_ENABLE, NULL);
+			} else if(!data[0] && m_lora_rx_active) {
+				cb_menusystem(MENUSYSTEM_EVT_RX_DISABLE, NULL);
+			}
+			notify_receiver_state();
+			break;
+
+		case SETTINGS_VIRTUAL_ID_BOOTLOADER:
+			if(data[0] == 0x57) {
+				// show the instruction first, then restart (see process_bootloader_request())
+				m_display_state = DISP_STATE_BOOTLOADER;
+				m_epaper_update_requested = true;
+				m_epaper_force_full_refresh = true;
+				m_bootloader_requested = true;
+				m_bootloader_request_time = time_base_get();
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, true, data, 1);
+			} else {
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, false, NULL, 0);
+			}
+			break;
+
+		default:
+			// read-only (e.g. live sensor data) or unknown
+			aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, false, NULL, 0);
+			break;
+	}
+}
+
+
+/* Restart into the UF2 bootloader (TECHOBOOT drive) after the display shows the
+ * instruction (or after 10 s if the display does not finish). */
+static void process_bootloader_request(void)
+{
+	if(!m_bootloader_requested) {
+		return;
+	}
+
+	bool display_done = !m_epaper_update_requested && !epaper_is_busy();
+	if(!display_done && (time_base_get() - m_bootloader_request_time) < 10000) {
+		return;
+	}
+
+	// 0x57 in GPREGRET: the Adafruit/LilyGO bootloader starts in UF2 (mass storage) mode
+	sd_power_gpregret_clr(0, 0xFF);
+	sd_power_gpregret_set(0, 0x57);
+	NVIC_SystemReset();
+}
+
+
+/* Circles screen: redraw (partial refresh) when the shown heading or speed
+ * changes, at most every 3 s; every 30 s while moving (the stations shift). */
+static void circles_redraw_check(void)
+{
+	static int16_t  shown_heading = -2;
+	static int16_t  shown_speed = -2;
+	static uint64_t last_redraw = 0;
+
+	if(m_display_state != DISP_STATE_CIRCLES || menusystem_is_active()) {
+		return;
+	}
+
+	uint64_t now = time_base_get();
+	if(now - last_redraw < 3000) {
+		return;
+	}
+
+	bool moving = m_nmea_data.speed_heading_valid && m_nmea_data.speed >= 1.0f;
+	int16_t heading = moving ? (int16_t)(((int)(m_nmea_data.heading / 5.0f + 0.5f) * 5) % 360) : -1;
+	float factor = (display_get_units() == DISPLAY_UNITS_IMPERIAL) ? 2.23694f : 3.6f;
+	int16_t speed = m_nmea_data.speed_heading_valid ? (int16_t)(m_nmea_data.speed * factor + 0.5f) : -1;
+
+	if(heading != shown_heading || speed != shown_speed || (moving && now - last_redraw >= 30000)) {
+		shown_heading = heading;
+		shown_speed = speed;
+		last_redraw = now;
+		m_epaper_update_requested = true;
+	}
+}
+
+
+/* Settings that were applied at startup but still have to be stored in flash.
+ * Only one write can be pending, so they are written one after another. */
+static void process_deferred_stores(void)
+{
+	static uint8_t attempts = 0;
+
+	if(!m_store_pl_mod && !m_store_owner_calib) {
+		return;
+	}
+
+	if(++attempts > 100) {
+		// give up (applied in RAM anyway, retried after the next start)
+		m_store_pl_mod = false;
+		m_store_owner_calib = false;
+		return;
+	}
+
+	if(m_store_pl_mod) {
+		static const uint8_t pl_mod[4] = {9, 0x04, 3, 0};
+		if(settings_write(SETTINGS_ID_LORA_MOD_CONFIG, pl_mod, sizeof(pl_mod)) == NRF_SUCCESS) {
+			m_store_pl_mod = false;
+		}
+		return;
+	}
+
+#ifdef HAVE_OWNER_CALIB
+	if(settings_write(SETTINGS_ID_WX_CALIB, OWNER_CALIB, sizeof(OWNER_CALIB)) == NRF_SUCCESS) {
+		m_store_owner_calib = false;
+	}
+#else
+	m_store_owner_calib = false;
+#endif
+}
+
+
+/* Called once per second from the main loop. */
+static void process_messages(void)
+{
+	if(m_shutdown_flags != 0) {
+		return;
+	}
+
+	uint32_t changes = messages_change_count();
+	messages_loop(time_base_get());
+
+	// all messages answered (or given up): the receiver goes off again if it was switched on for the acks
+	if(m_msg_rx_hold && !messages_tx_pending()) {
+		m_msg_rx_hold = false;
+		if(m_lora_rx_active) {
+			cb_menusystem(MENUSYSTEM_EVT_RX_DISABLE, NULL);
+		}
+	}
+
+	if(messages_change_count() != changes && m_display_state == DISP_STATE_MESSAGES) {
+		m_epaper_update_requested = true;
+	}
+}
+
+
 static void cb_aprs_service(aprs_service_evt_t *evt)
 {
 	switch(evt->type)
@@ -462,10 +906,27 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 			break;
 
 		case APRS_SERVICE_EVT_SETTING_SELECT:
-			notify_current_setting_value(evt->params.setting.setting_id, true);
+			if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_WX_LIVE) {
+				notify_wx_live();
+			} else if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_MESSAGES) {
+				notify_messages_summary();
+			} else if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_RECEIVER) {
+				notify_receiver_state();
+			} else if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_VERSION) {
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+						SETTINGS_VIRTUAL_ID_VERSION, true, (const uint8_t*)VERSION, (uint16_t)strlen(VERSION));
+			} else {
+				notify_current_setting_value(evt->params.setting.setting_id, true);
+			}
 			break;
 
 		case APRS_SERVICE_EVT_SETTING_WRITE:
+			if(evt->params.setting.setting_id >= SETTINGS_VIRTUAL_ID_WX_LIVE) {
+				handle_virtual_setting_write(evt->params.setting.setting_id,
+						evt->params.setting.data, evt->params.setting.data_len);
+				break;
+			}
+
 			{
 				ret_code_t err_code;
 
@@ -490,6 +951,55 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 
 							evt->params.setting.data[lastidx] = '\0';
 							evt->params.setting.data_len = lastidx + 1;
+							err_code = NRF_SUCCESS;
+						}
+						break;
+
+					case SETTINGS_ID_WX_CALIB:
+						// validate and apply immediately (no restart needed)
+						err_code = wx_calib_set(evt->params.setting.data, evt->params.setting.data_len);
+						break;
+
+					case SETTINGS_ID_TIMEZONE:
+						// validate and apply immediately, then redraw the clock
+						if(evt->params.setting.data_len != WALL_CLOCK_TZ_SETTING_LEN) {
+							err_code = NRF_ERROR_INVALID_LENGTH;
+						} else if(!wall_clock_set_timezone_setting(evt->params.setting.data, evt->params.setting.data_len)) {
+							err_code = NRF_ERROR_INVALID_DATA;
+						} else {
+							err_code = NRF_SUCCESS;
+							m_epaper_update_requested = true;
+						}
+						break;
+
+					case SETTINGS_ID_UNITS:
+						if(evt->params.setting.data_len != 1 || evt->params.setting.data[0] > DISPLAY_UNITS_IMPERIAL) {
+							err_code = NRF_ERROR_INVALID_DATA;
+						} else {
+							display_set_units(evt->params.setting.data[0]);
+							m_epaper_update_requested = true;
+							err_code = NRF_SUCCESS;
+						}
+						break;
+
+					case SETTINGS_ID_CIRCLES:
+						// validate and apply immediately, then redraw
+						if(circles_set_setting(evt->params.setting.data, evt->params.setting.data_len)) {
+							err_code = NRF_SUCCESS;
+							m_epaper_update_requested = true;
+						} else {
+							err_code = NRF_ERROR_INVALID_DATA;
+						}
+						break;
+
+					case SETTINGS_ID_COMMENT_INTERVAL:
+						// validate and apply immediately
+						if(evt->params.setting.data_len != 1) {
+							err_code = NRF_ERROR_INVALID_LENGTH;
+						} else if(evt->params.setting.data[0] > APRS_COMMENT_EVERY_N_MAX) {
+							err_code = NRF_ERROR_INVALID_DATA;
+						} else {
+							aprs_set_comment_interval(evt->params.setting.data[0]);
 							err_code = NRF_SUCCESS;
 						}
 						break;
@@ -668,6 +1178,9 @@ static void application_timers_start(void)
 	APP_ERROR_CHECK(err_code);
 
 	err_code = app_timer_start(m_startup_timer, APP_TIMER_TICKS(6000), NULL);
+	APP_ERROR_CHECK(err_code);
+
+	err_code = app_timer_start(m_messages_timer, APP_TIMER_TICKS(1000), NULL);
 	APP_ERROR_CHECK(err_code);
 }
 
@@ -856,8 +1369,8 @@ static void cb_gps(gps_evt_t evt, const nmea_data_t *data)
 	switch(evt) {
 		case GPS_EVT_RESET_COMPLETE:
 			// tracker may have been activated by autostart, so we should not turn
-			// off in that case.
-			if(!m_tracker_active) {
+			// off in that case. The same applies to a restored "Keep GNSS powered".
+			if(!m_tracker_active && !m_gnss_keep_active) {
 				APP_ERROR_CHECK(gps_power_off());
 			}
 			break;
@@ -873,15 +1386,19 @@ static void cb_gps(gps_evt_t evt, const nmea_data_t *data)
 				wall_clock_set_from_gnss(&data->datetime);
 			}
 
+			circles_redraw_check();
+
 			if(m_tracker_active) {
 				aprs_args_t aprs_args;
 				aprs_args.vbat_millivolt = m_bat_millivolt;
 
 				aprs_args.transmit_env_data = m_bme280_updated;
 				if(m_bme280_updated) {
-					aprs_args.temperature_celsius = bme280_get_temperature();
-					aprs_args.humidity_rH         = bme280_get_humidity();
-					aprs_args.pressure_hPa        = bme280_get_pressure();
+					// values corrected with the calibration table (if active)
+					wx_calib_apply(bme280_get_temperature(), bme280_get_humidity(), bme280_get_pressure(),
+							&aprs_args.temperature_celsius,
+							&aprs_args.humidity_rH,
+							&aprs_args.pressure_hPa);
 				}
 
 				tracker_run(data, &aprs_args);
@@ -902,7 +1419,10 @@ static void cb_lora(lora_evt_t evt, const lora_evt_data_t *data)
 	aprs_frame_t decoded_frame;
 	aprs_rx_raw_data_t raw;
 
-	bool switch_to_rxd = (m_display_state != DISP_STATE_LORA_PACKET_DETAIL);
+	// stay on the packet detail, circles and messages screens when packets arrive
+	bool switch_to_rxd = (m_display_state != DISP_STATE_LORA_PACKET_DETAIL)
+		&& (m_display_state != DISP_STATE_CIRCLES)
+		&& (m_display_state != DISP_STATE_MESSAGES);
 
 	switch(evt)
 	{
@@ -915,6 +1435,23 @@ static void cb_lora(lora_evt_t evt, const lora_evt_data_t *data)
 			                       data->rx_packet_data.data,
 			                       data->rx_packet_data.data_len,
 			                       &decoded_frame);
+
+			// APRS messages for us and acks of our messages
+			if(messages_on_rx(data->rx_packet_data.data, data->rx_packet_data.data_len, time_base_get())
+					&& !menusystem_is_active() && m_display_state != DISP_STATE_PASSKEY) {
+				// show a new message right away
+				m_display_state = DISP_STATE_MESSAGES;
+				m_display_msg_page = 0;
+				switch_to_rxd = false;
+			}
+
+			if(decode_ok && decoded_frame.has_pos) {
+				char own_call[16];
+				aprs_get_source(own_call, sizeof(own_call));
+				if(strcasecmp(decoded_frame.source, own_call) != 0) {
+					stations_update(decoded_frame.source, decoded_frame.lat, decoded_frame.lon, time_base_get());
+				}
+			}
 
 			if(decode_ok) {
 				raw.rssi       = data->rx_packet_data.rssi;
@@ -1048,6 +1585,8 @@ static void cb_bme280(bme280_evt_t evt)
 
 		case BME280_EVT_READOUT_COMPLETE:
 			m_bme280_updated = true;
+			m_bme280_has_readout = true;
+			m_bme280_last_readout_time = time_base_get();
 			NRF_LOG_INFO("BME280 readout complete.");
 			break;
 	}
@@ -1085,6 +1624,10 @@ static void cb_buttons(uint8_t btn_id, uint8_t evt)
 								&& history->history[m_display_rx_index].rx_timestamp == 0);
 
 						m_display_rx_index %= (APRS_RX_HISTORY_SIZE + 1);
+					} else if(m_display_state == DISP_STATE_MESSAGES) {
+						// next page of older messages, wraps to the newest
+						uint8_t pages = (messages_count() + 3) / 4;
+						m_display_msg_page = (pages > 0) ? (uint8_t)((m_display_msg_page + 1) % pages) : 0;
 					}
 
 					// always refresh the display when touch button is pressed
@@ -1227,7 +1770,77 @@ static void cb_settings(settings_evt_t evt, settings_id_t id)
 				lora_set_ldro(buffer[3]);
 			} else {
 				NRF_LOG_WARNING("Error while loading LoRa Modulation Config: 0x%08x", err_code);
-				// use default frequency set in aprs_init().
+
+				// Coming from the "Poland" build of v1.1 (commit 5605f41): it had
+				// SF9 / 125 kHz / CR 4/7 / LDRO off fixed in the code and no
+				// modulation setting. With the Polish frequency stored, keep using
+				// these parameters and store them, instead of the SF12 default.
+				// (the SX1262 register value gives 434854999 Hz back, so compare with a tolerance)
+				uint32_t rf_freq = lora_get_rf_freq();
+				if(rf_freq >= 434854000 && rf_freq <= 434856000) {
+					static const uint8_t pl_mod[4] = {9, 0x04, 3, 0};
+
+					lora_set_spreading_factor(pl_mod[0]);
+					lora_set_bandwidth(pl_mod[1]);
+					lora_set_coding_rate(pl_mod[2]);
+					lora_set_ldro(pl_mod[3]);
+
+					m_store_pl_mod = true; // stored from the main loop (one flash write at a time)
+					NRF_LOG_INFO("Polish modulation restored");
+				}
+			}
+
+			{
+				// the calibration table is larger than the shared buffer
+				uint8_t calib_buf[WX_CALIB_MAX_LEN];
+				size_t calib_len = sizeof(calib_buf);
+
+				err_code = settings_query(SETTINGS_ID_WX_CALIB, calib_buf, &calib_len);
+				if(err_code == NRF_SUCCESS) {
+					err_code = wx_calib_set(calib_buf, calib_len);
+					NRF_LOG_INFO("BME280 calibration loaded: 0x%08x, active: %d", err_code, wx_calib_is_active());
+				} else {
+					NRF_LOG_INFO("No BME280 calibration stored: 0x%08x", err_code);
+
+#ifdef HAVE_OWNER_CALIB
+					if(NRF_FICR->DEVICEADDR[0] == OWNER_DEVICEADDR0) {
+						err_code = wx_calib_set(OWNER_CALIB, sizeof(OWNER_CALIB));
+						m_store_owner_calib = (err_code == NRF_SUCCESS);
+						NRF_LOG_INFO("Built-in calibration of this T-Echo applied: 0x%08x", err_code);
+					}
+#endif
+				}
+			}
+
+			len = sizeof(buffer);
+			err_code = settings_query(SETTINGS_ID_TIMEZONE, buffer, &len);
+			if(err_code == NRF_SUCCESS) {
+				bool tz_ok = wall_clock_set_timezone_setting(buffer, len);
+				NRF_LOG_INFO("Time zone loaded: valid=%d", tz_ok);
+			} else {
+				NRF_LOG_INFO("No time zone stored, using UTC: 0x%08x", err_code);
+			}
+
+			len = sizeof(buffer);
+			err_code = settings_query(SETTINGS_ID_UNITS, buffer, &len);
+			if(err_code == NRF_SUCCESS && len >= 1) {
+				display_set_units(buffer[0]);
+			}
+
+			len = sizeof(buffer);
+			err_code = settings_query(SETTINGS_ID_CIRCLES, buffer, &len);
+			if(err_code == NRF_SUCCESS) {
+				bool circles_ok = circles_set_setting(buffer, len);
+				NRF_LOG_INFO("Circles loaded: valid=%d", circles_ok);
+			}
+
+			len = sizeof(buffer);
+			err_code = settings_query(SETTINGS_ID_COMMENT_INTERVAL, buffer, &len);
+			if(err_code == NRF_SUCCESS && len >= 1 && buffer[0] <= APRS_COMMENT_EVERY_N_MAX) {
+				NRF_LOG_INFO("Comment interval loaded: %d", buffer[0]);
+				aprs_set_comment_interval(buffer[0]);
+			} else {
+				NRF_LOG_INFO("No comment interval stored, using automatic: 0x%08x", err_code);
 			}
 			break;
 
@@ -1239,6 +1852,27 @@ static void cb_settings(settings_evt_t evt, settings_id_t id)
 				settings_write(SETTINGS_ID_SYMBOL_CODE, buffer, 2);
 			}
 			break;
+	}
+}
+
+
+/**@brief Store the "Keep GNSS powered" state in the APRS flags, so it is
+ * restored after shutdown and reset (see apply_startup_settings()).
+ */
+static void persist_gnss_keep_active(bool keep)
+{
+	uint32_t flags = aprs_get_config_flags();
+	uint32_t new_flags = keep
+		? (flags | APRS_FLAG_STARTUP_GNSS_KEEP)
+		: (flags & ~(uint32_t)APRS_FLAG_STARTUP_GNSS_KEEP);
+
+	if(new_flags != flags) {
+		aprs_set_config_flags(new_flags);
+
+		ret_code_t err_code = settings_write(SETTINGS_ID_APRS_FLAGS, (uint8_t*)&new_flags, sizeof(new_flags));
+		if(err_code != NRF_SUCCESS) {
+			NRF_LOG_WARNING("Could not store GNSS keep flag: 0x%08x", err_code);
+		}
 	}
 }
 
@@ -1256,11 +1890,13 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 			break;
 
 		case MENUSYSTEM_EVT_RX_ENABLE:
+			m_msg_rx_hold = false; // the user decides about the receiver now
 			m_lora_rx_active = true;
 			lora_start_rx();
 			break;
 
 		case MENUSYSTEM_EVT_RX_DISABLE:
+			m_msg_rx_hold = false;
 			m_lora_rx_active = false;
 			lora_power_off();
 			break;
@@ -1279,15 +1915,42 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 
 		case MENUSYSTEM_EVT_GNSS_WARMUP_ENABLE:
 			m_gnss_keep_active = true;
+			persist_gnss_keep_active(true);
 			break;
 
 		case MENUSYSTEM_EVT_GNSS_WARMUP_DISABLE:
 			m_gnss_keep_active = false;
+			persist_gnss_keep_active(false);
 			break;
 
 		case MENUSYSTEM_EVT_GNSS_COLD_REBOOT:
 			m_gnss_keep_active = true; // power is required for cold restart
+			persist_gnss_keep_active(true); // the menu shows "on" now, keep it that way
 			gnss_cold_reboot_request = true;
+			break;
+
+		case MENUSYSTEM_EVT_TIMEZONE_CHANGED:
+			if(wall_clock_set_timezone(data->time_zone.offset_min, data->time_zone.dst_rule)) {
+				uint8_t buf[WALL_CLOCK_TZ_SETTING_LEN];
+				wall_clock_encode_timezone_setting(data->time_zone.offset_min, data->time_zone.dst_rule, buf);
+
+				ret_code_t err_code = settings_write(SETTINGS_ID_TIMEZONE, buf, sizeof(buf));
+				if(err_code != NRF_SUCCESS) {
+					NRF_LOG_WARNING("Could not store time zone: 0x%08x", err_code);
+				}
+			}
+			break;
+
+		case MENUSYSTEM_EVT_COMMENT_INTERVAL_CHANGED:
+			if(data->comment_interval.every_n <= APRS_COMMENT_EVERY_N_MAX) {
+				uint8_t every_n = data->comment_interval.every_n;
+				aprs_set_comment_interval(every_n);
+
+				ret_code_t err_code = settings_write(SETTINGS_ID_COMMENT_INTERVAL, &every_n, sizeof(every_n));
+				if(err_code != NRF_SUCCESS) {
+					NRF_LOG_WARNING("Could not store comment interval: 0x%08x", err_code);
+				}
+			}
 			break;
 
 		case MENUSYSTEM_EVT_APRS_SYMBOL_CHANGED:
@@ -1342,6 +2005,11 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 	}
 
 	bool gps_active_now = m_gnss_keep_active || m_tracker_active;
+
+	if(gps_active_now != gps_active_pre) {
+		// the GNSS is the main heat source inside the case (sensor correction model)
+		wx_calib_set_heating(gps_active_now, time_base_get());
+	}
 
 	if(gps_active_now && !gps_active_pre) {
 		APP_ERROR_CHECK(gps_power_on());
@@ -1605,6 +2273,12 @@ static void apply_startup_settings(void)
 	if(aprs_flags & APRS_FLAG_STARTUP_TX_ON) {
 		cb_menusystem(MENUSYSTEM_EVT_TRACKER_ENABLE, NULL);
 	}
+
+	// "Keep GNSS powered" survives shutdown and reset. The flag is already set,
+	// so this does not write to flash again.
+	if(aprs_flags & APRS_FLAG_STARTUP_GNSS_KEEP) {
+		cb_menusystem(MENUSYSTEM_EVT_GNSS_WARMUP_ENABLE, NULL);
+	}
 }
 
 
@@ -1648,6 +2322,8 @@ int main(void)
 	voltage_monitor_init(cb_voltage_monitor);
 
 	menusystem_init(cb_menusystem);
+
+	messages_init(&m_messages_io, message_number_seed());
 
 	// Start execution.
 	NRF_LOG_INFO("LoRa-APRS started.");
@@ -1708,6 +2384,14 @@ int main(void)
 		gps_loop();
 		lora_loop();
 		bme280_loop();
+
+		if(m_messages_tick) {
+			m_messages_tick = false;
+			process_messages();
+			process_deferred_stores();
+		}
+
+		process_bootloader_request();
 
 		idle_state_handle();
 	}

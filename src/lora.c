@@ -1168,6 +1168,20 @@ void lora_power_off(void)
 
 ret_code_t lora_send_packet(const uint8_t *data, uint8_t length)
 {
+	// Only accept a new packet in states where no other transmission is in
+	// progress. Otherwise the buffer of the running transmission would be
+	// overwritten (tracker frames, messages and acks can collide).
+	switch(m_state) {
+		case LORA_STATE_OFF:
+		case LORA_STATE_CONFIGURED_IDLE:
+		case LORA_STATE_WAIT_PACKET_RECEIVED:
+		case LORA_STATE_READ_PACKET_DATA:
+			break;
+
+		default:
+			return NRF_ERROR_BUSY;
+	}
+
 	// copy the data to send
 	m_payload_length = length;
 	memcpy(m_buffer, data, length);

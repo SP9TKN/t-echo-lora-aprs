@@ -35,10 +35,16 @@
 #define APRS_MAX_INFO_LEN (APRS_MAX_FRAME_LEN - (1+7+7+8*7+1+1+2+1))
 #define APRS_MAX_COMMENT_LEN 32
 
+/* comment interval: 0 = automatic (at most every 10 min and after more than
+ * 10 frames, at least every 60 min), 1..APRS_COMMENT_EVERY_N_MAX = every n-th
+ * position frame (always in the first one after the tracker start). */
+#define APRS_COMMENT_EVERY_N_MAX 100
+
 typedef enum
 {
 	APRS_PACKET_TYPE_POSITION,
-	APRS_PACKET_TYPE_WX
+	APRS_PACKET_TYPE_WX,
+	APRS_PACKET_TYPE_MESSAGE
 } aprs_packet_type_t;
 
 typedef enum
@@ -74,6 +80,7 @@ typedef enum {
 	APRS_FLAG_STARTUP_TX_ON     = (1 << 7),
 	APRS_FLAG_USE_DIGIPEATING   = (1 << 8), // enable digipeating (via WIDE-N or dest call)
 	APRS_FLAG_USE_WIDEN_N       = (1 << 9), // use full WIDEn-n digipeating; if not set, use destination call digipeating
+	APRS_FLAG_STARTUP_GNSS_KEEP = (1 << 10), // "Keep GNSS powered" is restored after shutdown/reset
 } aprs_flag_t;
 
 typedef struct {
@@ -100,6 +107,8 @@ typedef struct {
 
 	char table;
 	char symbol;
+
+	bool has_pos; // lat/lon are valid (position report)
 } aprs_frame_t;
 
 #define APRS_RX_HISTORY_SIZE 3
@@ -138,8 +147,13 @@ void aprs_get_icon(char *table, char *icon);
 void aprs_set_icon(char table, char icon);
 void aprs_set_icon_default(aprs_icon_t icon);
 void aprs_set_comment(const char *comment);
+void aprs_set_comment_interval(uint8_t every_n_frames);
+uint8_t aprs_get_comment_interval(void);
 bool aprs_can_build_frame(void);
 size_t aprs_build_frame(uint8_t *frame, const aprs_args_t *args, aprs_packet_type_t packet_type);
+
+/* APRS text message ":ADDRESSEE:text{msgno" (msgno may be empty, e.g. for acks). */
+size_t aprs_build_message_frame(uint8_t *frame, const char *addressee, const char *text, const char *msgno);
 
 uint32_t aprs_get_config_flags(void);
 void aprs_set_config_flags(uint32_t new_flags);

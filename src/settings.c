@@ -35,6 +35,7 @@ NRF_LOG_MODULE_REGISTER();
 
 #include "nrf_error.h"
 #include "settings.h"
+#include "wx_calib.h"
 
 #define SETTINGS_FDS_FILE_ID  0x0001
 
@@ -42,6 +43,41 @@ static settings_callback m_callback;
 static settings_id_t     m_pending_id = SETTINGS_ID_INVALID;
 
 static uint8_t m_write_cache[256];
+
+// A write that did not fit into the flash is retried after garbage collection.
+static bool              m_retry_after_gc = false;
+static fds_record_t      m_retry_record;
+
+static ret_code_t start_record_write(const fds_record_t *p_record)
+{
+	fds_record_desc_t record_desc;
+	fds_find_token_t  token;
+
+	memset(&token, 0x00, sizeof(fds_find_token_t));
+
+	if(fds_record_find(SETTINGS_FDS_FILE_ID, p_record->key, &record_desc, &token) == NRF_SUCCESS) {
+		// write new record and erase the old one
+		NRF_LOG_INFO("updating record %04x", p_record->key);
+		return fds_record_update(&record_desc, p_record);
+	} else {
+		// just create the new record
+		NRF_LOG_INFO("creating record %04x", p_record->key);
+		return fds_record_write(NULL, p_record);
+	}
+}
+
+/* Reclaim the space of deleted/updated records. The original firmware never
+ * ran the garbage collection, so after a few dozen setting changes all writes
+ * failed with FDS_ERR_NO_SPACE_IN_FLASH. */
+static void gc_if_dirty(void)
+{
+	fds_stat_t stat;
+
+	if(fds_stat(&stat) == NRF_SUCCESS && stat.dirty_records > 0) {
+		NRF_LOG_INFO("starting garbage collection (%d dirty records)", stat.dirty_records);
+		fds_gc();
+	}
+}
 
 ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t data_len)
 {
@@ -55,6 +91,11 @@ ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t 
 		2, // SETTINGS_ID_LAST_BLE_SYMBOL
 		4, // SETTINGS_ID_RF_FREQUENCY
 		4, // SETTINGS_ID_LORA_MOD_CONFIG
+		WX_CALIB_HEADER_LEN, // SETTINGS_ID_WX_CALIB
+		4, // SETTINGS_ID_TIMEZONE
+		1, // SETTINGS_ID_COMMENT_INTERVAL
+		12, // SETTINGS_ID_CIRCLES (CIRCLES_SETTING_LEN)
+		1, // SETTINGS_ID_UNITS
 	};
 
 	static const uint16_t LENGTH_MAX[SETTINGS_NUM_IDS] = {
@@ -67,6 +108,11 @@ ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t 
 		2, // SETTINGS_ID_LAST_BLE_SYMBOL
 		4, // SETTINGS_ID_RF_FREQUENCY
 		4, // SETTINGS_ID_LORA_MOD_CONFIG
+		WX_CALIB_MAX_LEN, // SETTINGS_ID_WX_CALIB
+		4, // SETTINGS_ID_TIMEZONE
+		1, // SETTINGS_ID_COMMENT_INTERVAL
+		12, // SETTINGS_ID_CIRCLES (CIRCLES_SETTING_LEN)
+		1, // SETTINGS_ID_UNITS
 	};
 
 	uint16_t len_min = LENGTH_MIN[id];
@@ -87,6 +133,19 @@ static void cb_fds(fds_evt_t const * p_evt)
 		case FDS_EVT_INIT:
 			NRF_LOG_INFO("callback: INIT");
 			m_callback(SETTINGS_EVT_INIT, SETTINGS_ID_INVALID);
+			// all settings are loaded now, clean up the flash in the background
+			gc_if_dirty();
+			break;
+
+		case FDS_EVT_GC:
+			NRF_LOG_INFO("callback: GC done (result %d)", p_evt->result);
+			if(m_retry_after_gc) {
+				m_retry_after_gc = false;
+				if(start_record_write(&m_retry_record) != NRF_SUCCESS) {
+					NRF_LOG_ERROR("write of %04x failed even after GC", m_pending_id);
+					m_pending_id = SETTINGS_ID_INVALID;
+				}
+			}
 			break;
 
 		case FDS_EVT_UPDATE:
@@ -214,7 +273,11 @@ ret_code_t settings_write(settings_id_t id, const uint8_t *data, size_t data_len
 	if(record_exists && data_len == 0) {
 		// delete the existing record
 		NRF_LOG_INFO("deleting record %04x", id);
-		return fds_record_delete(&record_desc);
+		err_code = fds_record_delete(&record_desc);
+		if(err_code != NRF_SUCCESS) {
+			m_pending_id = SETTINGS_ID_INVALID; // do not block all further writes
+		}
+		return err_code;
 	}
 
 	// copy the data into the write cache
@@ -227,13 +290,24 @@ ret_code_t settings_write(settings_id_t id, const uint8_t *data, size_t data_len
 	/* The following calculation takes into account any eventual remainder of the division. */
 	record.data.length_words = (data_len + 3) / 4;
 
-	if(record_exists) {
-		// write new record and erase the old one
-		NRF_LOG_INFO("updating record %04x", id);
-		return fds_record_update(&record_desc, &record);
-	} else {
-		// just create the new record
-		NRF_LOG_INFO("creating record %04x", id);
-		return fds_record_write(NULL, &record);
+	err_code = start_record_write(&record);
+
+	if(err_code == FDS_ERR_NO_SPACE_IN_FLASH) {
+		// reclaim space and retry from the GC event
+		NRF_LOG_WARNING("flash full while writing %04x, running garbage collection", id);
+		m_retry_record = record;
+		m_retry_after_gc = true;
+		err_code = fds_gc();
+		if(err_code != NRF_SUCCESS) {
+			m_retry_after_gc = false;
+		}
 	}
+
+	if(err_code != NRF_SUCCESS) {
+		// the original code left m_pending_id set here, which blocked all
+		// further writes with NRF_ERROR_BUSY until the next reset
+		m_pending_id = SETTINGS_ID_INVALID;
+	}
+
+	return err_code;
 }

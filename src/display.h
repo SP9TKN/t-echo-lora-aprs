@@ -26,6 +26,7 @@
 #define DISPLAY_H
 
 #include <stdbool.h>
+#include <stdint.h>
 
 
 typedef enum
@@ -37,6 +38,9 @@ typedef enum
 	DISP_STATE_LORA_RX_OVERVIEW,
 	DISP_STATE_LORA_PACKET_DETAIL,
 	DISP_STATE_CLOCK_BME280,
+	DISP_STATE_CIRCLES,  // heard stations around the own position
+	DISP_STATE_MESSAGES, // APRS text messages
+	DISP_STATE_BOOTLOADER, // shown before restarting into the UF2 bootloader (not in the cycle)
 	DISP_STATE_CLEAR, // for shutdown mode
 
 	DISP_STATE_END
@@ -44,5 +48,12 @@ typedef enum
 
 
 void redraw_display(bool full_update);
+
+/* Units on the display (SETTINGS_ID_UNITS); APRS packets are not affected. */
+#define DISPLAY_UNITS_METRIC    0  // m, km, km/h, degC, hPa
+#define DISPLAY_UNITS_IMPERIAL  1  // ft, mi, mph, degF, inHg
+
+void display_set_units(uint8_t units);
+uint8_t display_get_units(void);
 
 #endif // DISPLAY_H

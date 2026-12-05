@@ -1,0 +1,1367 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>T-Echo Configurator</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Space+Grotesk:wght@500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: matter-of-fact radio service panel, short labels
+   IDEA: data sheet / rating plate of the device
+   PICTURE: the settings form and the calibration table with correction charts
+   COLOUR and TYPE: greyscale of the former blue scheme (same lightness): graphite strip #555555, white, black, pale grey #f2f2f2; night #0d0d0d;
+     colour only for states (ok, error, warning, changed field, focus); Space Grotesk 600 + Inter
+   LAYOUT: title strip with connection and tabs, progress bar under it, one column up to 880px, sticky action bar at the bottom */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#0d0d0d);--ink:light-dark(#0d0d0d,#eaeaea);--mute:light-dark(#5e5e5e,#a4a4a4);
+ --zone:light-dark(#f2f2f2,#191919);--line:light-dark(#dadada,#303030);--acc:light-dark(#555555,#969696);
+ --strip:light-dark(#555555,#2e2e2e);--surf:light-dark(#ffffff,#141414);--series:light-dark(#555555,#969696);
+ --ok:light-dark(#0b7a3e,#5fd394);--err:light-dark(#b42318,#ff8f85);--warn:light-dark(#8a5300,#f2c36b);
+ --chg:light-dark(#fff2cc,#3b3010);--focus:light-dark(#e09a00,#ffd166)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3,legend{font-family:"Space Grotesk",Inter,system-ui,sans-serif;font-weight:600;line-height:1.1;margin:0}
+.wrap{max-width:880px;margin:0 auto;padding-inline:max(16px,4vw)}
+.strip{background:var(--strip);color:#fff}
+.top{display:flex;flex-wrap:wrap;gap:12px 20px;align-items:center;justify-content:space-between;padding-block:18px 8px}
+.top h1{font-size:clamp(24px,4vw,32px);text-wrap:balance}
+.sub{margin:4px 0 0;opacity:.85;font-size:14px}
+.conn{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:7px;padding:5px 11px;border-radius:999px;font-size:13px;background:rgba(255,255,255,.16)}
+.pill::before{content:"";width:8px;height:8px;border-radius:50%;background:currentColor;opacity:.55;flex:none}
+.pill[data-kind=ok]::before{background:#5fe39a;opacity:1}.pill[data-kind=busy]::before{background:#ffd166;opacity:1}.pill[data-kind=err]::before{background:#ff8f85;opacity:1}
+.card .pill{background:var(--zone)}
+.tabs{display:flex;gap:2px;overflow-x:auto}
+.tabs button{font:600 15px/1 "Space Grotesk",Inter,sans-serif;color:#fff;opacity:.72;background:none;border:0;border-bottom:3px solid transparent;padding:12px 14px;min-height:46px;cursor:pointer;flex:none}
+.tabs button[aria-selected=true]{opacity:1;border-bottom-color:#fff}
+.btn{font:600 15px/1 Inter,system-ui,sans-serif;min-height:44px;padding:0 18px;border-radius:8px;border:1px solid var(--acc);background:var(--acc);color:light-dark(#fff,#0d0d0d);cursor:pointer}
+.btn.ghost{background:transparent;color:var(--acc)}
+.btn.light{background:#fff;color:#555555;border-color:#fff}
+.prog{position:sticky;top:0;z-index:6;background:var(--zone);border-bottom:1px solid var(--line)}
+.prog .wrap{padding-block:9px 8px}
+.track{position:relative;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.fill{position:absolute;top:0;bottom:0;left:0;width:0;background:var(--acc);border-radius:3px;transition:width .25s}
+.prog.ind .fill{width:30%;animation:ind 1.2s ease-in-out infinite}
+@keyframes ind{from{left:-30%}to{left:100%}}
+.prog.ok .fill{background:var(--ok)}.prog.err .fill{background:var(--err)}
+.prog.err #progTxt{color:var(--err)}
+#progTxt{margin:6px 0 0;font-size:14px}
+@media(prefers-reduced-motion:reduce){.prog.ind .fill{animation:none;width:100%;opacity:.45}}
+.btn:disabled{opacity:.42;cursor:not-allowed}
+:is(.btn,input,select,.tabs button,summary):focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.preset:has(input:focus-visible){outline:3px solid var(--focus);outline-offset:2px}
+main{padding-block:20px 40px}
+.banner{background:var(--chg);border-radius:10px;padding:12px 16px;margin:16px auto 0}
+.card{border:1px solid var(--line);border-radius:12px;padding:16px clamp(14px,3vw,22px) 6px;margin:0 0 16px;background:var(--surf)}
+fieldset.card{min-inline-size:0}
+legend{font-size:19px;padding:0 6px}
+.card h2{font-size:19px;margin-bottom:12px}
+.lead{margin:0 0 16px;max-width:68ch}
+.f{display:flex;flex-direction:column;gap:6px;margin:0 0 12px}
+.f>span{font-size:14px;font-weight:500;color:var(--mute)}
+.f small{font-weight:400}
+input:not([type=checkbox]):not([type=radio]):not([type=file]),select{font:16px/1.3 Inter,system-ui,sans-serif;min-height:44px;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);width:100%}
+.f.chg input,.f.chg select{background:var(--chg)}
+.c.chg{background:var(--chg);border-radius:6px}
+input.bad{border-color:var(--err)!important;box-shadow:inset 0 0 0 1px var(--err)}
+.row2{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr);gap:0 14px}
+.row2.even{grid-template-columns:repeat(2,minmax(0,1fr))}
+.row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px}
+.row4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 14px}
+.hint{font-size:14px;color:var(--mute);margin:-4px 0 12px;max-width:70ch}
+.checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:0 16px;margin-bottom:8px}
+.c{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:10px 6px;cursor:pointer}
+.c input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--acc);flex:none}
+.c small{display:block;color:var(--mute);font-size:13px}
+.c.off{opacity:.5}
+.inline{display:flex;flex-wrap:wrap;gap:0 16px}
+.presets{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:10px;margin-bottom:14px}
+.preset{position:relative;display:block;border:1px solid var(--line);border-radius:10px;padding:12px 14px;cursor:pointer;background:var(--bg)}
+.preset input{position:absolute;opacity:0;pointer-events:none}
+.preset b{display:block;font:600 16px/1.2 "Space Grotesk",Inter,sans-serif;margin-bottom:3px}
+.preset span{display:block;font-size:13px;color:var(--mute);white-space:nowrap}
+.preset:has(input:checked){border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc);background:var(--zone)}
+.bar{position:sticky;bottom:0;background:var(--bg);border-top:1px solid var(--line);z-index:5}
+.bar .wrap{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-block:10px}
+.grp{display:flex;flex-wrap:wrap;gap:10px}
+.msg{flex:1 1 260px;font-size:14px;margin:0}
+[data-kind=ok].msg,.ok{color:var(--ok)}[data-kind=err].msg,.err{color:var(--err)}[data-kind=warn].msg,.warn{color:var(--warn)}
+.msg button{margin-left:8px;min-height:32px;padding:0 10px;font-size:13px}
+.livehead{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-bottom:12px}
+.livehead h2{margin:0}
+.tiles{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.tile{background:var(--zone);border-radius:10px;padding:12px}
+.tile span{font-size:13px;color:var(--mute)}
+.tile b{display:block;font:600 clamp(22px,4.6vw,34px)/1.15 "Space Grotesk",Inter,sans-serif;white-space:nowrap}
+.tile small{display:block;font-size:13px;color:var(--mute);line-height:1.4;min-height:2.8em}
+.fig{position:relative;min-height:190px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%}
+.spark{min-height:64px;margin:10px 0 4px}
+.multi{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;margin:8px 0 14px}
+.multi h3{font:600 14px/1.3 Inter,system-ui,sans-serif;margin:0 0 6px}
+svg .grid{stroke:var(--line);stroke-width:1}
+svg .zero{stroke:var(--mute);stroke-width:1;opacity:.55}
+svg .ax{fill:var(--mute);font:12px Inter,system-ui,sans-serif}
+svg .ln{fill:none;stroke:var(--series);stroke-width:2;stroke-linejoin:round;stroke-linecap:round}
+svg .ext{fill:none;stroke:var(--series);stroke-width:2;stroke-dasharray:3 5;stroke-linecap:round;opacity:.5}
+svg .pt{fill:var(--series);stroke:var(--surf);stroke-width:2}
+svg .pt.hol{fill:var(--surf);stroke:var(--series)}
+svg .hot{fill:none;stroke:var(--ink);stroke-width:1.5}
+.tip{position:absolute;z-index:3;pointer-events:none;background:var(--ink);color:var(--bg);font-size:13px;line-height:1.35;padding:6px 9px;border-radius:6px;white-space:nowrap;transform:translate(-50%,calc(-100% - 10px))}
+.scroll{overflow-x:auto}
+table.tab{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+table.tab th{font-size:13px;font-weight:500;color:var(--mute);text-align:right;padding:6px;border-bottom:1px solid var(--line);vertical-align:bottom}
+table.tab td{padding:4px;border-bottom:1px solid var(--line)}
+table.tab input{text-align:right;min-height:40px!important;padding:6px 8px!important;min-width:74px}
+table.tab input::placeholder{color:var(--mute);opacity:.75}
+table.tab td:last-child{width:1%;white-space:nowrap}
+.del{min-height:40px;padding:0 12px;font-size:14px}
+.empty td{color:var(--mute);text-align:center;padding:18px 6px}
+.btns{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 14px}
+.help h3{font-size:17px;margin:18px 0 6px}
+.help h3:first-child{margin-top:0}
+.help p,.help li{max-width:70ch}
+.help ol,.help ul{padding-left:22px;margin:6px 0 10px}
+details.log{margin-top:8px}
+details.log summary{cursor:pointer;color:var(--mute);font-size:14px;min-height:44px;display:flex;align-items:center}
+details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Consolas,monospace;background:var(--zone);padding:10px;border-radius:8px;white-space:pre-wrap}
+#selftest{white-space:pre-wrap;font:13px/1.4 ui-monospace,Consolas,monospace}
+.msgs{display:flex;flex-direction:column;gap:8px;margin:0 0 12px;max-height:60vh;overflow-y:auto}
+.mi{border:1px solid var(--line);border-radius:10px;padding:8px 12px;max-width:85%;background:var(--surf)}
+.mi.out{margin-left:auto;background:var(--zone)}
+.mi .meta{font-size:13px;color:var(--mute);display:flex;flex-wrap:wrap;gap:0 10px}
+.mi .meta b{color:var(--ink);font-weight:600}
+.mi .txt{white-space:pre-wrap;word-break:break-word}
+.mi .st{font-size:13px}
+.empty-msg{color:var(--mute);text-align:center;padding:18px 6px;margin:0}
+@media(max-width:760px){.multi{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){.row2,.row2.even,.row3{grid-template-columns:minmax(0,1fr)}.row4{grid-template-columns:repeat(2,minmax(0,1fr))}.tile b{font-size:24px}}
+@media(max-width:430px){.tiles{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<header class="strip">
+  <div class="wrap top">
+    <div><h1>T-Echo LoRa-APRS</h1><p class="sub">settings, messages and sensor calibration over Bluetooth · <a href="https://github.com/SP9TKN/t-echo-lora-aprs" style="color:inherit">source on GitHub</a></p></div>
+    <div class="conn"><span id="connState" class="pill">Disconnected</span><button id="btnConn" class="btn light">Connect to T-Echo</button></div>
+  </div>
+  <nav class="wrap tabs" role="tablist">
+    <button role="tab" id="t-ust" data-tab="ust" aria-selected="true">Settings</button>
+    <button role="tab" id="t-msg" data-tab="msg" aria-selected="false">Messages</button>
+    <button role="tab" id="t-kal" data-tab="kal" aria-selected="false">Sensor calibration</button>
+    <button role="tab" id="t-fw" data-tab="fw" aria-selected="false">Firmware</button>
+    <button role="tab" id="t-pom" data-tab="pom" aria-selected="false">Help</button>
+  </nav>
+</header>
+<div id="prog" class="prog" hidden><div class="wrap"><div class="track"><div class="fill" id="progFill"></div></div><p id="progTxt" aria-live="polite"></p></div></div>
+<div id="noBt" class="wrap"><p class="banner" id="noBtText" hidden></p></div>
+
+<main class="wrap">
+<section id="tab-ust">
+  <fieldset class="card"><legend>Station</legend>
+    <div class="row2">
+      <label class="f"><span>Callsign</span><input id="call" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="6" placeholder="e.g. N0CALL"></label>
+      <label class="f"><span>SSID</span><select id="ssid"></select></label>
+    </div>
+    <p class="hint" id="callHint">Without a callsign the T-Echo does not transmit.</p>
+    <label class="f"><span>Comment <small id="cmtCount">0/32</small></span><input id="cmt" maxlength="32" autocomplete="off" placeholder="e.g. T-Echo on the road"></label>
+    <p class="hint">Accented letters are replaced (ą becomes a) because APRS carries ASCII only. The firmware sends at most 32 characters. How often the comment goes out is set under “APRS packet”.</p>
+    <div class="row2">
+      <label class="f"><span>Map symbol</span><select id="sym"></select></label>
+      <label class="f" id="symOwnWrap" hidden><span>Custom symbol (2 characters)</span><input id="symOwn" maxlength="2" autocomplete="off" spellcheck="false" placeholder="/>"></label>
+    </div>
+  </fieldset>
+
+  <fieldset class="card"><legend>LoRa radio</legend>
+    <div class="presets" id="presets"></div>
+    <div class="row2 even">
+      <label class="f"><span>Frequency [MHz]</span><input id="freq" inputmode="decimal" autocomplete="off"></label>
+      <label class="f"><span>Transmit power</span><select id="pwr"></select></label>
+    </div>
+    <div class="row4">
+      <label class="f"><span>Spreading factor</span><select id="sf"></select></label>
+      <label class="f"><span>Bandwidth</span><select id="bw"></select></label>
+      <label class="f"><span>Coding rate</span><select id="cr"></select></label>
+      <label class="f"><span>LDRO</span><select id="ldro"><option value="auto">automatic</option><option value="1">on</option><option value="0">off</option></select></label>
+    </div>
+    <p class="hint" id="radioHint"></p>
+  </fieldset>
+
+  <fieldset class="card"><legend>APRS packet</legend>
+    <div class="checks">
+      <label class="c"><input type="checkbox" id="fCompress"><span>Compressed format<small>shorter packet, always with altitude</small></span></label>
+      <label class="c"><input type="checkbox" id="fAlt"><span>Altitude<small>in the plain format</small></span></label>
+      <label class="c"><input type="checkbox" id="fDao"><span>!DAO!<small>more precise position in the plain format</small></span></label>
+      <label class="c"><input type="checkbox" id="fCnt"><span>Frame counter<small>to estimate packet loss</small></span></label>
+      <label class="c"><input type="checkbox" id="fVbat"><span>Battery voltage</span></label>
+      <label class="c"><input type="checkbox" id="fWx"><span>Weather report<small>only with the BME280 sensor</small></span></label>
+    </div>
+    <div class="row2 even">
+      <label class="f"><span>Digipeating</span><select id="digi"><option value="0">off</option><option value="1">via destination call (old method)</option><option value="3">WIDE1-1</option></select></label>
+      <label class="f"><span>Comment in frames</span><select id="cint"></select></label>
+    </div>
+    <p class="hint" id="cintHint"></p>
+    <div class="f"><span>On power-up</span><div class="inline"><label class="c"><input type="checkbox" id="fRx"><span>receiver</span></label><label class="c"><input type="checkbox" id="fTx"><span>tracker</span></label><label class="c" id="fGnssWrap"><input type="checkbox" id="fGnss"><span>Keep GNSS powered<small>faster fix, higher power draw</small></span></label></div></div>
+  </fieldset>
+
+  <fieldset class="card" id="tzCard"><legend>Display</legend>
+    <div class="row2">
+      <label class="f"><span>Time zone</span><select id="tz">
+        <option value="0,0">UTC, like the APRS packets</option>
+        <option value="60,1">Poland: CET/CEST, automatic DST</option>
+        <option value="60,0">UTC+1 fixed</option>
+        <option value="120,0">UTC+2 fixed</option>
+        <option value="own">Other time zone…</option>
+      </select></label>
+      <label class="f" id="tzOwnWrap" hidden><span>Offset from UTC</span><input id="tzOff" inputmode="text" autocomplete="off" spellcheck="false" placeholder="e.g. +5:30"></label>
+    </div>
+    <label class="c" id="tzDstWrap" hidden><input type="checkbox" id="tzDst"><span>EU daylight saving time<small>last Sunday of March and October</small></span></label>
+    <p class="hint" id="tzHint"></p>
+    <div class="row2">
+      <label class="f"><span>Units</span><select id="units"><option value="0">Metric: m, km, km/h, °C, hPa</option><option value="1">Imperial: ft, mi, mph, °F, inHg</option></select></label>
+    </div>
+    <p class="hint" id="unitsHint"></p>
+  </fieldset>
+
+  <fieldset class="card" id="circCard"><legend>Circles screen</legend>
+    <div class="row4">
+      <label class="f"><span>Ring 1 [km]</span><input id="ring1" inputmode="decimal" autocomplete="off" value="25"></label>
+      <label class="f"><span>Ring 2 [km]</span><input id="ring2" inputmode="decimal" autocomplete="off" placeholder="none"></label>
+      <label class="f"><span>Ring 3 [km]</span><input id="ring3" inputmode="decimal" autocomplete="off" placeholder="none"></label>
+      <label class="f"><span>Ring 4 [km]</span><input id="ring4" inputmode="decimal" autocomplete="off" placeholder="none"></label>
+    </div>
+    <div class="row3"><label class="f"><span>Stations heard in the last [min]</span><input id="circAge" inputmode="numeric" autocomplete="off" value="60"></label></div>
+    <p class="hint" id="circHint"></p>
+  </fieldset>
+</section>
+
+<section id="tab-msg" hidden>
+  <p class="banner" id="msgUnsup" hidden>This firmware has no APRS messages. Flash the firmware from <a href="https://github.com/SP9TKN/t-echo-lora-aprs/releases">github.com/SP9TKN/t-echo-lora-aprs</a> (December 2026 or newer).</p>
+  <div class="card">
+    <div class="livehead"><h2>Messages in the T-Echo</h2><span id="msgState" class="pill">not connected</span></div>
+    <div class="msgs" id="msgList"><p class="empty-msg">Connect to the T-Echo to see its messages.</p></div>
+    <p class="hint">The T-Echo keeps the 16 newest messages until it is switched off. Messages arrive only while its receiver is on.</p>
+  </div>
+  <div class="card">
+    <h2>New message</h2>
+    <div class="row2 even">
+      <label class="f"><span>To (callsign with SSID)</span><input id="msgTo" maxlength="9" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="e.g. N0CALL-9"></label>
+      <div class="f"><span>T-Echo receiver</span><div class="inline"><label class="c"><input type="checkbox" id="msgRx"><span>on<small>needed to receive messages and confirmations</small></span></label></div></div>
+    </div>
+    <label class="f"><span>Text <small id="msgCount">0/67</small></span><input id="msgText" maxlength="67" autocomplete="off" placeholder="up to 67 characters"></label>
+    <div class="btns"><button id="btnMsgSend" class="btn" disabled>Send</button></div>
+    <p class="hint">The T-Echo sends the message up to 4 times (again after 30 s, 1 min and 2 min) until the addressee confirms it. While it waits, it switches its receiver on by itself and off again afterwards. Accented letters are replaced, characters | ~ { are removed.</p>
+  </div>
+</section>
+
+<section id="tab-kal" hidden>
+  <p class="lead">Correction table indexed by the temperature that the T-Echo's own sensor measures. Take the measurements with the <b>tracker on</b>: that is how the T-Echo will run, and it warms itself up. Between points the correction changes linearly.</p>
+  <p class="banner" id="calUnsup" hidden>This firmware has no sensor calibration. Flash the firmware from <a href="https://github.com/SP9TKN/t-echo-lora-aprs/releases">github.com/SP9TKN/t-echo-lora-aprs</a>. You can prepare the table now and save it to a file.</p>
+  <div class="card">
+    <div class="livehead"><h2>Live readout</h2><span id="liveState" class="pill">not connected</span></div>
+    <div class="tiles">
+      <div class="tile"><span>Sensor temperature</span><b id="lT">–</b><small id="lTc"></small></div>
+      <div class="tile"><span>Sensor humidity</span><b id="lH">–</b><small id="lHc"></small></div>
+      <div class="tile"><span>Sensor pressure</span><b id="lP">–</b><small id="lPc"></small></div>
+    </div>
+    <div class="fig spark"><svg id="spark" aria-label="Sensor temperature over the last 30 minutes"></svg></div>
+    <p class="hint" id="liveInfo">Connect to the T-Echo to see the readouts.</p>
+  </div>
+
+  <div class="card">
+    <h2>Add a measurement point</h2>
+    <div class="row3">
+      <label class="f"><span>Reference thermometer [°C]</span><input id="refT" inputmode="decimal" autocomplete="off"></label>
+      <label class="f"><span>Reference humidity [%] <small>optional</small></span><input id="refH" inputmode="decimal" autocomplete="off"></label>
+      <label class="f"><span>Reference pressure [hPa] <small>optional</small></span><input id="refP" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <div class="row3">
+      <label class="f"><span>T-Echo temperature [°C]</span><input id="rawT" inputmode="decimal" autocomplete="off"></label>
+      <label class="f"><span>T-Echo humidity [%]</span><input id="rawH" inputmode="decimal" autocomplete="off"></label>
+      <label class="f"><span>T-Echo pressure [hPa]</span><input id="rawP" inputmode="decimal" autocomplete="off"></label>
+    </div>
+    <p class="hint" id="rawHint">The “T-Echo” fields fill in by themselves with the average raw readout of the last 2 minutes. Without a connection, copy them from the T-Echo weather screen with the calibration turned off.</p>
+    <div class="btns"><button id="btnAddPt" class="btn">Add row to table</button><button id="btnRawFill" class="btn ghost">Insert current readout</button></div>
+  </div>
+
+  <div class="card">
+    <div class="livehead"><h2>Correction table</h2><span id="tabCount" class="pill">0/16 rows</span></div>
+    <div class="checks">
+      <label class="c"><input type="checkbox" id="cEn" checked><span>Calibration enabled<small>turn off to make the T-Echo show raw values</small></span></label>
+      <label class="c"><input type="checkbox" id="cDew" checked><span>Humidity via dew point<small>recommended: after the temperature correction, humidity is recalculated physically</small></span></label>
+      <label class="c" id="cHeatWrap"><input type="checkbox" id="cHeat" checked><span>Only while the GNSS is powered<small>tracker or Keep GNSS powered: the T and RH corrections grow as the T-Echo warms up; the pressure correction always applies</small></span></label>
+    </div>
+    <div class="row3"><label class="f"><span>Warm-up time constant [min]</span><input id="cTau" inputmode="numeric" autocomplete="off" value="20"></label></div>
+    <div class="scroll"><table class="tab" id="calTab"><thead><tr><th>Sensor T [°C]</th><th>T correction [°C]</th><th>RH correction [%]</th><th>p correction [hPa]</th><th><span hidden>Delete</span></th></tr></thead><tbody></tbody></table></div>
+    <p class="hint">Empty humidity and pressure cells are filled in linearly from the neighbouring rows (grey numbers). Outside the table range the T-Echo uses the nearest row. Correction = true value minus what the sensor measures.</p>
+    <div class="btns"><button id="btnAddRow" class="btn ghost">Add empty row</button><button id="btnClear" class="btn ghost">Clear table</button></div>
+    <div class="multi">
+      <div><h3>Temperature correction [°C]</h3><div class="fig" id="figT"><svg id="chT"></svg></div></div>
+      <div><h3>Humidity correction [%]</h3><div class="fig" id="figH"><svg id="chH"></svg></div></div>
+      <div><h3>Pressure correction [hPa]</h3><div class="fig" id="figP"><svg id="chP"></svg></div></div>
+    </div>
+  </div>
+</section>
+
+<section id="tab-fw" hidden>
+  <div class="card">
+    <div class="livehead"><h2>Firmware on the T-Echo</h2><span id="fwState" class="pill">not connected</span></div>
+    <p id="fwDevice" class="lead">Connect to the T-Echo to read its firmware version.</p>
+  </div>
+  <div class="card">
+    <div class="livehead"><h2>Latest release</h2><button id="btnFwCheck" class="btn ghost">Check again</button></div>
+    <p id="fwRelease" class="lead">Checking GitHub…</p>
+    <div class="btns" id="fwDownloads"></div>
+  </div>
+  <div class="card help">
+    <h3>How to install</h3>
+    <ol>
+      <li>Download the update file above. For the very first installation of this firmware family use the file “with SoftDevice”.</li>
+      <li>Connect the T-Echo to the computer with a USB cable.</li>
+      <li>Restart it into the bootloader: <button id="btnBoot" class="btn ghost" disabled>Restart into bootloader</button> (needs a Bluetooth connection) or press the reset button twice quickly. A drive called <b>TECHOBOOT</b> appears and the T-Echo shows “Firmware update”.</li>
+      <li>First time only: copy <b>CURRENT.UF2</b> from that drive to a safe place. It is a backup of the firmware that is on the T-Echo now.</li>
+      <li>Copy the downloaded <b>.uf2</b> file onto the TECHOBOOT drive. The T-Echo installs it and restarts by itself; the drive disappears.</li>
+      <li>Your settings (callsign, frequency, calibration, …) stay as they were. Connect again and check the version above.</li>
+    </ol>
+    <p>Pressing reset once while TECHOBOOT is shown starts the current firmware again without changes. A web page cannot write to the TECHOBOOT drive by itself, so the copy in step 5 is done in the file manager. On Android it works with a USB OTG cable and a file manager.</p>
+  </div>
+</section>
+
+<section id="tab-pom" class="help" hidden>
+  <div class="card">
+    <h3>First connection: pairing</h3>
+    <p>Saving settings requires pairing. The T-Echo then shows 6 digits on its display.</p>
+    <ul>
+      <li><b>Android, Chrome:</b> click Connect and choose “T-Echo …”. On the first settings read the phone asks for the PIN; enter the digits from the T-Echo display. On Android the page has to be opened from an https:// address, a local file does not work there.</li>
+      <li><b>Windows, Chrome or Edge:</b> pair once in the system: Settings → Bluetooth &amp; devices → Add device → Bluetooth → “T-Echo …”, enter the PIN from the T-Echo display. Then come back here and click Connect.</li>
+      <li><b>iPhone:</b> Safari does not support Bluetooth on web pages. The Bluefy browser works.</li>
+    </ul>
+    <h3>The T-Echo refuses the connection</h3>
+    <p>The pairing keys no longer match. Remove the T-Echo from the Bluetooth device list on the phone or computer. If that does not help: press reset on the T-Echo and, while the start screen is shown, hold the lower button until the menu appears. This erases the keys in the T-Echo, so pair it again.</p>
+    <h3>Firmware update</h3>
+    <p>See the <b>Firmware</b> tab: it shows the version on the T-Echo and the latest release, has the download links and restarts the T-Echo into the bootloader.</p>
+    <h3>When changes take effect</h3>
+    <ul>
+      <li>Callsign, comment, symbol, comment interval, time zone, units and Circles screen: immediately.</li>
+      <li>Power, frequency, modulation and packet options: after a reset of the T-Echo (top left button).</li>
+      <li>“Keep GNSS powered” set on this page takes effect at the next power-up. Switching “Keep GNSS powered” in the T-Echo menu works immediately and is remembered as well.</li>
+      <li>Calibration table: immediately. An asterisk appears next to the values on the weather screen, and the APRS weather report sends corrected values.</li>
+    </ul>
+    <h3>When the tracker transmits</h3>
+    <p>After power-up the first position frame goes out as soon as the GNSS has a fix. Then a frame goes out when the heading changes by more than 30° (above 1 m/s, about 3.6 km/h), after 2 km and at least every 30 minutes, but never more often than every 15 seconds. The weather report goes out every 5 minutes. These rules are fixed in the firmware.</p>
+    <p>The comment is not part of every frame. Automatic: at most every 10 minutes and only after more than 10 frames without it, at the latest after 60 minutes. With “every N-th frame” it is in the first position frame after the tracker starts and then in every N-th one. Weather reports never carry the comment.</p>
+    <h3>Circles and Messages screens on the T-Echo</h3>
+    <p>The button that switches the screens now also shows <b>Circles</b> and <b>Messages</b> after the clock screen.</p>
+    <ul>
+      <li><b>Circles:</b> your position in the middle, north up, rings at the distances set under Settings → Circles screen (the largest ring sets the scale, the radii are shown top left). Stations the T-Echo heard (receiver on) appear as dots with their callsign; stations beyond the scale sit at the edge as hollow squares. Bottom left: your speed; bottom right: your heading as an arrow and in degrees (shown above walking speed). The screen is refreshed when the speed or the heading changes.</li>
+      <li><b>Messages:</b> 8 lines = the 4 newest messages, two lines each. Line 1: “&gt;” sent or “&lt;” received, the callsign, the time and for sent messages the state (2/4 = second try, ok = confirmed, rej = rejected, fail = no answer). Line 2: the text, shortened if needed. The touch button shows the next 4 older messages. A new message for you switches to this screen by itself.</li>
+    </ul>
+    <h3>How to take calibration measurements</h3>
+    <ol>
+      <li>Turn the tracker on (menu → Tracker).</li>
+      <li>Place the T-Echo next to the reference thermometer, in the shade, away from sun or hand warmth.</li>
+      <li>Wait until the live readout settles: warm-up at least 95 % and the trend “stable”, usually 45–60 minutes.</li>
+      <li>Enter the thermometer reading (and the hygrometer and barometer readings if you have them), then click “Add row to table”.</li>
+      <li>Repeat at several temperatures. The wider the range the better, e.g. −10, 0, 10, 20 and 30 °C. At most 16 rows.</li>
+      <li>Click “Save table to T-Echo” and check in the live readout that the T-Echo and page calculations match.</li>
+    </ol>
+    <p>When Bluetooth does not reach (fridge, balcony), turn the calibration off, copy the raw values from the T-Echo weather screen into the “T-Echo” fields and add the row by hand.</p>
+    <p>The warm-up time constant is the time in which the T-Echo covers about two thirds of its self-heating after the GNSS is switched on. You can read it from the temperature curve in the live readout.</p>
+    <h3>Demo mode</h3>
+    <p>The page also works without a device, with a simulated T-Echo: <a href="#demo" id="demoLink">open demo mode</a>. Nothing is sent to a real T-Echo then.</p>
+  </div>
+</section>
+
+<pre id="selftest" hidden></pre>
+<details class="log"><summary>Connection log</summary><pre id="log"></pre></details>
+</main>
+
+<div class="bar"><div class="wrap">
+  <div class="grp" id="barUst">
+    <button id="btnRead" class="btn ghost" disabled>Read from T-Echo</button>
+    <button id="btnSave" class="btn" disabled>Save to T-Echo</button>
+    <button id="btnProfSave" class="btn ghost">Profile to file</button>
+    <button id="btnProfLoad" class="btn ghost">Load profile</button>
+  </div>
+  <div class="grp" id="barKal" hidden>
+    <button id="btnCalRead" class="btn ghost" disabled>Read table from T-Echo</button>
+    <button id="btnCalSave" class="btn" disabled>Save table to T-Echo</button>
+    <button id="btnCalExp" class="btn ghost">Table to file</button>
+    <button id="btnCalImp" class="btn ghost">Load from file</button>
+  </div>
+  <p class="msg" id="msg" aria-live="polite"></p>
+</div></div>
+<input type="file" id="fileIn" accept=".json,.csv,application/json,text/csv" hidden>
+
+<script>
+{
+'use strict';
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const num=s=>{if(s==null)return null;s=String(s).trim().replace(/\s/g,'').replace(',','.').replace('−','-');if(s==='')return null;const v=Number(s);return Number.isFinite(v)?v:NaN;};
+const fin=v=>typeof v==='number'&&Number.isFinite(v);
+const fmt=(v,d)=>fin(v)?v.toFixed(d).replace(/^-(?=.*[1-9])/,'−').replace(/^-/,''):'–';
+const r2=v=>Math.round(v*100)/100;
+const DEMO=location.hash.startsWith('#demo'), SELFTEST=location.hash==='#demo-test';
+
+/* ---------- protocol constants (src/aprs_service.c, src/settings.h) ---------- */
+const SVC='00000001-b493-bb5d-2a6a-4682945c9e00';
+const U=n=>`0000${n}-b493-bb5d-2a6a-4682945c9e00`;
+const CH={call:U('0101'),cmt:U('0102'),sym:U('0103'),sel:U('0110'),rd:U('0111')};
+const ID={call:1,sym:2,cmt:3,pwr:4,flags:5,lastsym:6,freq:7,mod:8,cal:9,tz:10,cint:11,circ:12,units:13,live:0x20,msgs:0x21,send:0x22,rx:0x23,ver:0x24,boot:0x25};
+const NAMES={1:'callsign',2:'symbol',3:'comment',4:'power',5:'packet options',6:'symbol',7:'frequency',8:'modulation',9:'calibration table',10:'time zone',11:'comment interval',12:'circles screen',13:'units'};
+const CAP={tz:1,gnss:2,cint:4,heat:8,msg:16,circ:32,units:64,fw:128}; // byte 1 of the live readout (0x20): what the firmware supports
+const REPO='SP9TKN/t-echo-lora-aprs';
+const DEF={pwr:4,flags:0x0C,freq:433775000,mod:[12,4,1,1]};
+const PWR=[['+22 dBm','+19.7'],['+20 dBm','+17.7'],['+17 dBm','+14.7'],['+14 dBm','+11.9'],['+10 dBm','+9.1'],['0 dBm','−0.2'],['−9 dBm','−8.9']];
+const SFS=[5,6,7,8,9,10,11,12];
+const BWS=[[0x00,7.81],[0x08,10.42],[0x01,15.63],[0x09,20.83],[0x02,31.25],[0x0A,41.67],[0x03,62.5],[0x04,125],[0x05,250],[0x06,500]];
+const CRS=[[1,'4/5'],[2,'4/6'],[3,'4/7'],[4,'4/8']];
+const PRESETS=[
+  {id:'pl',name:'Poland',freq:434855000,sf:9,bw:4,cr:3},
+  {id:'eu',name:'Europe',freq:433775000,sf:12,bw:4,cr:1},
+  {id:'uk',name:'United Kingdom',freq:439912500,sf:12,bw:4,cr:1},
+];
+const SSIDS=[['','none (fixed station)'],['1','1 · digi, extra station'],['2','2 · digi, extra station'],['3','3 · digi, extra station'],['4','4 · HF, extra station'],['5','5 · smartphone, other networks'],['6','6 · special activity, contests'],['7','7 · handheld radio'],['8','8 · boat, RV'],['9','9 · car'],['10','10 · internet, iGate'],['11','11 · balloon, aircraft'],['12','12 · one-way tracker'],['13','13 · weather station'],['14','14 · truck'],['15','15 · generic']];
+const SYMS=[['/[','Person, on foot'],['/b','Bicycle'],['/<','Motorcycle'],['/>','Car'],['/j','Jeep'],['/v','Van'],['/k','Pickup truck'],['/u','Semi truck'],['/U','Bus'],['/R','RV'],['/s','Power boat'],['/Y','Sailboat'],['/;','Campsite'],['/-','House'],['/_','Weather station'],['/O','Balloon'],["/'",'Aircraft'],['/X','Helicopter'],['/e','Horse'],['/p','Dog'],['/a','Ambulance'],['/f','Fire truck'],['/.','Red X (default)']];
+const FLAGBITS={fCompress:1,fDao:2,fCnt:4,fAlt:8,fVbat:16,fWx:32,fRx:64,fTx:128,fGnss:1024};
+const rowsTxt=n=>`${n} row${n===1?'':'s'}`;
+const ordinal=n=>n+((n%100>=11&&n%100<=13)?'th':({1:'st',2:'nd',3:'rd'}[n%10]||'th'));
+const cintTxt=n=>n===0?'automatic (every 10–60 min)':n===1?'every frame':`every ${ordinal(n)} frame`;
+const CINTS=[0,1,2,5,10];
+
+/* time zone: copy of the logic in src/wall_clock.c (EU DST: last Sunday of March and October, 01:00 UTC) */
+const TZNAMES={'60,1':['CET','CEST'],'120,1':['EET','EEST']};
+function daysFromCivil(y,m,d){y-=m<=2?1:0;const era=Math.floor(y/400),yoe=y-era*400,doy=Math.floor((153*(m>2?m-3:m+9)+2)/5)+d-1;return era*146097+yoe*365+Math.floor(yoe/4)-Math.floor(yoe/100)+doy-719468;}
+function lastSun0100(y,m){const d=daysFromCivil(y,m,31);return (d-((d%7)+7+4)%7)*86400+3600;}
+function euDst(t){const y=new Date(t*1000).getUTCFullYear();return t>=lastSun0100(y,3)&&t<lastSun0100(y,10);}
+function fmtOff(m){if(!m)return 'UTC';const a=Math.abs(m);return `UTC${m<0?'-':'+'}${Math.floor(a/60)}${a%60?':'+String(a%60).padStart(2,'0'):''}`;}
+function tzName(z){const n=z.rule===1&&TZNAMES[z.off+',1'];return n?n.join('/'):fmtOff(z.off)+(z.rule===1?' DST':'');}
+function tzAt(z,t){const dst=z.rule===1&&euDst(t),o=z.off+(dst?60:0),n=z.rule===1&&TZNAMES[z.off+',1'],d=new Date(Math.max(0,t+o*60)*1000),p=v=>String(v).padStart(2,'0');
+  return {hm:`${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`,label:n?n[dst?1:0]:fmtOff(o)};}
+function parseOff(s){const m=String(s).trim().replace(/^UTC/i,'').replace('−','-').replace(/\s/g,'').match(/^([+-]?)(\d{1,2})(?::(\d{2})|[.,](\d+))?$/);if(!m)return NaN;
+  let v=+m[2]*60+(m[3]!=null?+m[3]:m[4]!=null?Math.round(+('0.'+m[4])*60):0);if(m[3]!=null&&+m[3]>59)return NaN;v=m[1]==='-'?-v:v;return v>=-720&&v<=840?v:NaN;}
+const encTz=z=>{const b=new Uint8Array(4);new DataView(b.buffer).setInt16(0,z.off,true);b[2]=z.rule;return b;};
+const decTz=b=>b&&b.length>=3?{off:new DataView(b.buffer,b.byteOffset,b.byteLength).getInt16(0,true),rule:b[2]}:{off:0,rule:0};
+
+/* Circles screen: up to 4 rings in km (0.1 km steps) and the age limit of the stations (src/stations.h) */
+const CIRC_DEF={rings:[25],age:60};
+function circVal(){const rings=[];for(let i=1;i<=4;i++){const v=num($('#ring'+i).value);if(v!=null)rings.push(v);}return {rings,age:num($('#circAge').value)};}
+function circErr(c){
+  if(!c.rings.length) return 'Circles screen: enter at least ring 1.';
+  for(const r of c.rings) if(!fin(r)||r<0.1||r>1000) return 'Circles screen: rings from 0.1 to 1000 km.';
+  for(let i=1;i<c.rings.length;i++) if(Math.round(c.rings[i]*10)<=Math.round(c.rings[i-1]*10)) return 'Circles screen: every ring must be larger than the one before.';
+  if(!fin(c.age)||!Number.isInteger(c.age)||c.age<0||c.age>65535) return 'Circles screen: minutes as a whole number (0 = all stations).';
+  return '';
+}
+const encCirc=c=>{const b=new Uint8Array(12),dv=new DataView(b.buffer);b[0]=c.rings.length;dv.setUint16(2,c.age,true);c.rings.forEach((r,i)=>dv.setUint16(4+2*i,Math.round(r*10),true));return b;};
+const decCirc=b=>{if(!b||b.length<12||b[0]<1||b[0]>4)return {rings:CIRC_DEF.rings.slice(),age:CIRC_DEF.age};const dv=new DataView(b.buffer,b.byteOffset,b.byteLength),rings=[];for(let i=0;i<b[0];i++)rings.push(dv.getUint16(4+2*i,true)/10);return {rings,age:dv.getUint16(2,true)};};
+const circEq=(a,b)=>!!a&&!!b&&a.age===b.age&&a.rings.length===b.rings.length&&a.rings.every((r,i)=>Math.round(r*10)===Math.round(b.rings[i]*10));
+function setCirc(c){if(!c)return;for(let i=1;i<=4;i++)$('#ring'+i).value=c.rings[i-1]!=null?String(c.rings[i-1]):'';$('#circAge').value=String(c.age);}
+
+/*MATH-START*/
+// Copy of src/wx_calib.c (linear interpolation, nearest row outside the table, Magnus formula over water)
+function interpCol(rows,key,t){
+  const n=rows.length; if(!n) return 0;
+  if(t<=rows[0].t) return rows[0][key];
+  for(let i=1;i<n;i++) if(t<=rows[i].t){const f=(t-rows[i-1].t)/(rows[i].t-rows[i-1].t);return rows[i-1][key]+f*(rows[i][key]-rows[i-1][key]);}
+  return rows[n-1][key];
+}
+function magnusExp(t){return 17.62*t/(243.12+t);}
+function rhPhys(tRaw,rhRaw,tTrue){return rhRaw*Math.exp(magnusExp(tRaw)-magnusExp(tTrue));}
+function calApply(rows,flags,tr,hr,pr,level){
+  if(!(flags&1)||!rows.length) return [tr,hr,pr];
+  const k=(flags&4)?Math.min(1,Math.max(0,level==null?1:level)):1; // heating model: share of the self-heating offsets
+  const t=tr+k*interpCol(rows,'dT',tr);
+  let h=(flags&2)?rhPhys(tr,hr,t):hr;
+  h=Math.min(100,Math.max(0,h+k*interpCol(rows,'dH',tr)));
+  return [t,h,pr+interpCol(rows,'dP',tr)];
+}
+/*MATH-END*/
+
+/* ---------- calibration table format (src/wx_calib.h) ---------- */
+function encodeCal(rows,flags,tau){
+  const b=new Uint8Array(4+8*rows.length), dv=new DataView(b.buffer);
+  b[0]=1;b[1]=flags;b[2]=rows.length;b[3]=tau||0;
+  rows.forEach((r,i)=>{const o=4+8*i;dv.setInt16(o,Math.round(r.t*100),true);dv.setInt16(o+2,Math.round(r.dT*100),true);dv.setInt16(o+4,Math.round(r.dH*100),true);dv.setInt16(o+6,Math.round(r.dP*100),true);});
+  return b;
+}
+function decodeCal(b){
+  if(!b||b.length<4||b[0]!==1) return null;
+  const n=b[2], dv=new DataView(b.buffer,b.byteOffset,b.byteLength), rows=[];
+  if(b.length<4+8*n) return null;
+  for(let i=0;i<n;i++){const o=4+8*i;rows.push({t:dv.getInt16(o,true)/100,dT:dv.getInt16(o+2,true)/100,dH:dv.getInt16(o+4,true)/100,dP:dv.getInt16(o+6,true)/100});}
+  return {flags:b[1],tau:b[3],rows};
+}
+function checkCalBytes(b){ // the same validation as wx_calib_check() in the firmware
+  if(b.length<4||b[0]!==1) return false;
+  const n=b[2]; if(n>16||b.length<4+8*n||b.length>4+8*n+3) return false;
+  const dv=new DataView(b.buffer,b.byteOffset,b.byteLength); let prev=-1e9;
+  for(let i=0;i<n;i++){const o=4+8*i,t=dv.getInt16(o,true),dt=dv.getInt16(o+2,true),dh=dv.getInt16(o+4,true),dp=dv.getInt16(o+6,true);
+    if(t<-6000||t>9000||t<=prev||Math.abs(dt)>5000||Math.abs(dh)>5000||Math.abs(dp)>10000) return false; prev=t;}
+  return true;
+}
+
+/* ---------- small tools ---------- */
+const u8=v=>v instanceof Uint8Array?v:new Uint8Array(v.buffer,v.byteOffset,v.byteLength);
+const dec=v=>{const b=u8(v);let n=b.indexOf(0);if(n<0)n=b.length;return new TextDecoder().decode(b.subarray(0,n));};
+const u32=b=>(b[0]|b[1]<<8|b[2]<<16|b[3]<<24)>>>0;
+const le32=v=>new Uint8Array([v&255,v>>>8&255,v>>>16&255,v>>>24&255]);
+const eqArr=(a,b)=>!!a&&!!b&&a.length===b.length&&a.every((x,i)=>x===b[i]);
+const asciiOnly=s=>s.normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/ł/g,'l').replace(/Ł/g,'L').replace(/[^\x20-\x7e]/g,'');
+const cleanCmt=s=>asciiOnly(s).slice(0,32);
+const cleanMsg=s=>asciiOnly(s).replace(/[|~{]/g,'').slice(0,67);
+const bwk=bw=>(BWS.find(x=>x[0]===bw)||[0,125])[1];
+const autoLdro=(sf,bw)=>Math.pow(2,sf)/bwk(bw)>=16?1:0;
+function freqTxt(hz){let s=(hz/1e6).toFixed(4);while(/\.\d{4}$/.test(s)&&s.endsWith('0'))s=s.slice(0,-1);return s;}
+function toaMs(sf,bw,cr,ldro,len){const ts=Math.pow(2,sf)/bwk(bw);const pay=8+Math.max(Math.ceil((8*len-4*sf+28+16)/(4*(sf-2*ldro)))*(cr+4),0);return (12.25+pay)*ts;}
+const logEl=$('#log');
+function log(m){logEl.textContent+=`${new Date().toLocaleTimeString('en-GB')}  ${m}\n`;logEl.scrollTop=1e9;}
+let msgUndo=null;
+function msg(text,kind,undo){const el=$('#msg');el.textContent=text;el.dataset.kind=kind||'';msgUndo=undo||null;if(undo){const b=document.createElement('button');b.className='btn ghost';b.textContent='Undo';b.onclick=()=>{const u=msgUndo;msgUndo=null;u&&u();};el.append(b);}}
+function download(name,text,type){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([text],{type}));a.download=name;document.body.append(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},1500);}
+const store={get(k){try{return JSON.parse(localStorage.getItem(k));}catch(e){return null;}},set(k,v){try{localStorage.setItem(k,JSON.stringify(v));}catch(e){}}};
+
+/* ---------- progress bar for connecting, reading and saving ---------- */
+const PR={n:0,i:0,label:'',t0:0,timer:null,hide:null,hint:'',trail:[]};
+const SLOW_HINT='Still waiting for the T-Echo. If a PIN prompt is shown, enter the 6 digits from the T-Echo display. The T-Echo has to be switched on and nearby.';
+function progRender(){
+  const el=$('#prog'),s=Math.floor((performance.now()-PR.t0)/1000);
+  el.classList.toggle('ind',!PR.n);
+  $('#progFill').style.width=PR.n?Math.round(100*PR.i/PR.n)+'%':'';
+  let t=PR.n?`${PR.label}… (step ${Math.min(PR.i+1,PR.n)} of ${PR.n})`:PR.label+'…';
+  if(s>=2) t+=` ${s} s`;
+  if(PR.hint&&s>=6) t+='. '+PR.hint;
+  $('#progTxt').textContent=t;
+}
+function progStart(label,n,hint){ // n = number of steps, 0 = unknown (moving bar)
+  clearTimeout(PR.hide);clearInterval(PR.timer);
+  Object.assign(PR,{n:n||0,i:0,label,t0:performance.now(),hint:hint||''});PR.trail.push(label);
+  const el=$('#prog');el.hidden=false;el.classList.remove('ok','err');
+  PR.timer=setInterval(progRender,500);progRender();
+}
+function progStep(label){ // the previous step is done, `label` starts now
+  if(!PR.timer)return;
+  PR.i=Math.min(PR.i+1,PR.n);PR.label=label;PR.t0=performance.now();PR.trail.push(label);progRender();
+}
+function progEnd(ok,text){
+  if(!PR.timer)return;
+  clearInterval(PR.timer);PR.timer=null;
+  const el=$('#prog');el.classList.remove('ind');el.classList.add(ok?'ok':'err');
+  $('#progFill').style.width='100%';$('#progTxt').textContent=text;PR.trail.push((ok?'ok: ':'error: ')+text);
+  PR.hide=setTimeout(()=>{el.hidden=true;},ok?2000:8000);
+}
+const READ_STEPS=15;
+
+/* ---------- Bluetooth ---------- */
+const S={device:null,ch:{},notif:false,dev:null,caps:0,calOK:false,calDev:null,hist:[],live:null,busy:false,connecting:false};
+let pend=null, chain=Promise.resolve();
+function gq(fn){const p=chain.then(fn);chain=p.catch(()=>{});return p;} // GATT operations one after another
+const connected=()=>!!(S.device&&S.device.gatt.connected&&S.ch.sel);
+function onRd(e){const v=e.target.value;if(pend&&(v.getUint8(0)&0x7f)===pend.id){const p=pend;pend=null;p.res(v);}}
+async function xfer(bytes){ // write to "setting select/write", answer from "setting read"
+  const id=bytes[0]&0x7f, wait=new Promise(res=>{pend={id,res};});
+  await S.ch.sel.writeValueWithResponse(bytes);
+  let v=S.notif?await Promise.race([wait,sleep(1500).then(()=>null)]):null;
+  pend=null;
+  if(!v){await sleep(80);v=await S.ch.rd.readValue();}
+  return v;
+}
+async function selRead(id){
+  const v=await xfer(new Uint8Array([id])), b0=v.getUint8(0);
+  if((b0&0x7f)!==id) throw new Error(`the T-Echo answered for setting ${b0&0x7f} instead of ${id}`);
+  if(b0&0x80) return null; // not stored (default value) or not supported
+  return u8(v).slice(1);
+}
+async function writeSetting(id,data){
+  const m=new Uint8Array(1+data.length);m[0]=id;m.set(data,1);
+  for(let i=0;i<6;i++){const v=await xfer(m),b0=v.getUint8(0);if((b0&0x7f)===id&&!(b0&0x80))return;await sleep(350);} // busy writing to flash: retry
+  throw new Error(`the T-Echo did not accept: ${NAMES[id]}`);
+}
+async function writeDirect(key,str,sid,ok,wait){ // callsign/comment/symbol: own characteristic, then check what was stored in flash
+  const bytes=new TextEncoder().encode(str);
+  for(let i=0;i<4;i++){await S.ch[key].writeValueWithResponse(bytes);await sleep((wait||350)*(i+1));const v=await selRead(sid);if(v&&ok(v))return;}
+  throw new Error(`the T-Echo did not store: ${NAMES[sid]}`);
+}
+function authTip(e){return /auth|encrypt|insufficient|permitted|security|unknown reason|not supported/i.test(String(e&&e.message))?' If this is the first connection, pair the T-Echo (see Help).':'';}
+function setConn(text,kind){const el=$('#connState');el.textContent=text;el.dataset.kind=kind||'';$('#btnConn').textContent=connected()?'Disconnect':'Connect to T-Echo';updateButtons();}
+function updateButtons(){const c=connected()&&!S.busy&&!S.connecting;$('#btnRead').disabled=!c;$('#btnSave').disabled=!c;$('#btnCalRead').disabled=!(c&&S.calOK);$('#btnCalSave').disabled=!(c&&S.calOK);$('#btnConn').disabled=S.connecting;$('#btnBoot').disabled=!(c&&(S.caps&CAP.fw));$('#btnMsgSend').disabled=!(c&&(S.caps&CAP.msg)&&$('#msgTo').value&&$('#msgText').value.trim());}
+function onDisc(){S.ch={};S.notif=false;S.calOK=false;liveStop();msgStop();MSG.list=[];MSG.changes=-1;renderMsgs();setConn('Disconnected','');log('Disconnected');renderLive();}
+async function connect(){
+  if(!navigator.bluetooth){msg('This browser does not support Bluetooth.','err');return;}
+  S.connecting=true;setConn('Connecting…','busy');
+  progStart('Choose the T-Echo in the browser window',0);
+  try{
+    const d=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'T-Echo'}],optionalServices:[SVC]});
+    progStart('Connecting to '+d.name,READ_STEPS+2,SLOW_HINT);
+    S.device=d;d.addEventListener('gattserverdisconnected',onDisc);
+    const g=await d.gatt.connect();
+    progStep('Opening the settings service');
+    const s=await g.getPrimaryService(SVC);
+    for(const k in CH) S.ch[k]=await s.getCharacteristic(CH[k]);
+    S.ch.rd.addEventListener('characteristicvaluechanged',onRd);
+    setConn('Reading settings…','busy');log('Connected to '+d.name);
+    await gq(()=>readAll(true));
+    S.connecting=false;setConn('Connected: '+d.name,'ok');
+    progEnd(true,S.dev&&S.dev.auth?`Connected to ${d.name}, all settings read.`:`Connected to ${d.name}, but the radio settings need pairing (see Help).`);
+    if(curTab==='kal') liveStart();
+  }catch(e){
+    S.connecting=false;
+    if(e.name==='NotFoundError'&&!connected()){setConn('Disconnected','');log('No device selected');progEnd(false,'No T-Echo selected.');return;}
+    setConn(connected()?'Connected: '+S.device.name:'Disconnected',connected()?'ok':'err');
+    msg('Connection error: '+e.message+authTip(e),'err');log('Error: '+e.message);progEnd(false,'Connection failed: '+e.message);
+  }
+}
+async function readAll(steps){
+  const st=label=>{if(steps)progStep(label);};
+  const d={};
+  st('Reading the callsign');d.callFull=dec(await S.ch.call.readValue());
+  st('Reading the comment');d.cmt=dec(await S.ch.cmt.readValue());
+  st('Reading the symbol');const sv=u8(await S.ch.sym.readValue());d.sym=sv.length>=2?String.fromCharCode(sv[0],sv[1]):'/.';
+  try{
+    st('Switching on notifications');
+    if(!S.notif){try{await S.ch.rd.startNotifications();S.notif=true;}catch(e){log('Notifications not available ('+e.message+'), using reads');}}
+    st('Reading the transmit power');const p=await selRead(ID.pwr);d.pwr=p?p[0]:DEF.pwr;
+    st('Reading the packet options');const f=await selRead(ID.flags);d.flags=f?u32(f):DEF.flags;
+    st('Reading the frequency');const fr=await selRead(ID.freq);d.freq=fr?u32(fr):DEF.freq;
+    st('Reading the modulation');const m=await selRead(ID.mod);d.mod=m?[m[0],m[1],m[2],m[3]]:DEF.mod.slice();
+    d.auth=true;
+  }catch(e){
+    d.auth=false;log('Radio settings not read: '+e.message);
+    msg('Read the callsign, comment and symbol, but not the radio settings.'+(authTip(e)||' '+e.message),'warn');
+  }
+  S.caps=0;d.tz=null;d.cint=null;d.circ=null;d.units=null;d.version=null;
+  if(d.auth){
+    st('Reading the sensor and firmware features');
+    const live=await selRead(ID.live);S.calOK=!!live;S.caps=live&&live.length>1?live[1]:0;
+    if(live) handleLive(live);
+    st('Reading the time zone');if(S.caps&CAP.tz) d.tz=decTz(await selRead(ID.tz)); // nothing stored = UTC
+    st('Reading the comment interval');if(S.caps&CAP.cint){const ci=await selRead(ID.cint);d.cint=ci?ci[0]:0;} // nothing stored = automatic
+    st('Reading the circles screen');if(S.caps&CAP.circ) d.circ=decCirc(await selRead(ID.circ)); // nothing stored = 25 km
+    st('Reading the units');if(S.caps&CAP.units){const un=await selRead(ID.units);d.units=un?un[0]:0;} // nothing stored = metric
+    st('Reading the firmware version');if(S.caps&CAP.fw){const v=await selRead(ID.ver);d.version=v?dec(v):null;}
+    st('Reading the calibration table');
+    const c=S.calOK?await selRead(ID.cal):null;
+    S.calDev=c?decodeCal(c):{flags:0,tau:0,rows:[]};
+    $('#calUnsup').hidden=S.calOK;
+    log(`Settings read (calibration: ${S.calOK?'supported':'not in firmware'}, time zone: ${d.tz?tzName(d.tz):'not in firmware'}, comment: ${d.cint!=null?cintTxt(d.cint):'not in firmware'})`);
+  }
+  S.dev=d;fillForm(d);
+  updateButtons();renderLive();renderCalCaps();
+  MSG.changes=-1;if(curTab==='msg'){renderMsgs();msgStart();}
+  renderFw();
+}
+
+/* ---------- settings form ---------- */
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function opts(sel,list){$(sel).innerHTML=list.map(([v,t])=>`<option value="${esc(v)}">${esc(t)}</option>`).join('');}
+opts('#ssid',SSIDS);
+opts('#sym',SYMS.map(([c,n])=>[c,`${n}  ${c}`]).concat([['own','Other symbol…']]));
+opts('#pwr',PWR.map(([p,m],i)=>[i,`${p} (measured ${m} dBm)`]));
+opts('#sf',SFS.map(s=>[s,'SF'+s]));
+opts('#bw',BWS.map(([c,k])=>[c,k+' kHz']));
+opts('#cr',CRS.map(([c,t])=>[c,t]));
+opts('#cint',CINTS.map(n=>[n,cintTxt(n)]));
+$('#presets').innerHTML=PRESETS.map(p=>`<label class="preset"><input type="radio" name="preset" value="${p.id}"><b>${p.name}</b><span>${freqTxt(p.freq)} MHz<br>SF${p.sf} · CR ${CRS[p.cr-1][1]}</span></label>`).join('')+'<label class="preset"><input type="radio" name="preset" value="own"><b>Custom</b><span>any<br>parameters</span></label>';
+
+function symVal(){const s=$('#sym').value;return s==='own'?$('#symOwn').value:s;}
+function freqHz(){const v=num($('#freq').value);if(!fin(v))return NaN;return Math.round(v>=1e6?v:v*1e6);}
+function modVal(){const sf=+$('#sf').value,bw=+$('#bw').value,cr=+$('#cr').value,l=$('#ldro').value;return [sf,bw,cr,l==='auto'?autoLdro(sf,bw):+l];}
+function flagsVal(base){let f=(base>>>0)&~0x7FF;for(const k in FLAGBITS)if($('#'+k).checked)f|=FLAGBITS[k];const dg=+$('#digi').value;if(dg&1)f|=256;if(dg&2)f|=512;return f>>>0;}
+function tzVal(){const v=$('#tz').value;if(v!=='own'){const [o,r]=v.split(',').map(Number);return {off:o,rule:r};}const o=parseOff($('#tzOff').value);return fin(o)?{off:o,rule:$('#tzDst').checked?1:0}:null;}
+// does the firmware know the feature? Without a connection (e.g. preparing a profile) everything is shown.
+const capOK=bit=>!(S.dev&&S.dev.auth)||!!(S.caps&bit);
+function formState(){
+  const base=$('#call').value.trim().toUpperCase(), ssid=$('#ssid').value;
+  return {base,callFull:base+(ssid?'-'+ssid:''),cmt:cleanCmt($('#cmt').value),sym:symVal(),pwr:+$('#pwr').value,freq:freqHz(),mod:modVal(),flags:flagsVal(S.dev&&S.dev.auth?S.dev.flags:DEF.flags),tz:tzVal(),cint:+$('#cint').value,circ:circVal(),units:+$('#units').value};
+}
+const tzEq=(a,b)=>!!a&&!!b&&a.off===b.off&&a.rule===b.rule;
+function setTz(z){
+  if(!z)return;const k=z.off+','+z.rule;
+  if([...$('#tz').options].some(o=>o.value===k)){$('#tz').value=k;$('#tzOff').value='';$('#tzDst').checked=false;}
+  else{$('#tz').value='own';$('#tzOff').value=fmtOff(z.off).replace('UTC','')||'0';$('#tzDst').checked=z.rule===1;}
+}
+function setCint(n){
+  if(n==null)return;
+  if(![...$('#cint').options].some(o=>+o.value===n)){const o=document.createElement('option');o.value=n;o.textContent=cintTxt(n);$('#cint').append(o);}
+  $('#cint').value=String(n);
+}
+function fillForm(d){
+  const [base,ss]=(d.callFull||'').split('-');
+  $('#call').value=base||'';$('#ssid').value=(ss&&SSIDS.some(x=>x[0]===ss))?ss:(base?'':'7');
+  $('#cmt').value=d.cmt||'';
+  if(SYMS.some(x=>x[0]===d.sym)){$('#sym').value=d.sym;$('#symOwn').value='';}else{$('#sym').value='own';$('#symOwn').value=d.sym||'';}
+  if(d.auth!==false){
+    $('#pwr').value=d.pwr;$('#freq').value=freqTxt(d.freq);
+    $('#sf').value=d.mod[0];$('#bw').value=d.mod[1];$('#cr').value=d.mod[2];$('#ldro').value=d.mod[3]===autoLdro(d.mod[0],d.mod[1])?'auto':d.mod[3];
+    for(const k in FLAGBITS)$('#'+k).checked=!!(d.flags&FLAGBITS[k]);
+    $('#digi').value=(d.flags&256)?((d.flags&512)?'3':'1'):'0';
+  }
+  setTz(d.tz);setCint(d.cint);setCirc(d.circ);if(d.units!=null)$('#units').value=String(d.units);
+  onFormInput();
+}
+function detectPreset(){
+  const f=freqHz(),m=modVal(),p=PRESETS.find(p=>p.freq===f&&p.sf===m[0]&&p.bw===m[1]&&p.cr===m[2]&&m[3]===autoLdro(p.sf,p.bw));
+  $(`input[name=preset][value=${p?p.id:'own'}]`).checked=true;
+}
+function applyPreset(id){const p=PRESETS.find(x=>x.id===id);if(!p)return;$('#freq').value=freqTxt(p.freq);$('#sf').value=p.sf;$('#bw').value=p.bw;$('#cr').value=p.cr;$('#ldro').value='auto';onFormInput();}
+function validateForm(f){
+  const e=[];
+  if(!f.base) e.push('Enter a callsign.');
+  else if(!/^[A-Z0-9]{3,6}$/.test(f.base)||!/\d/.test(f.base)||!/[A-Z]/.test(f.base)) e.push('Callsign: 3–6 letters and digits, e.g. N0CALL.');
+  if(!/^[\/\\0-9A-Z][\x21-\x7e]$/.test(f.sym)) e.push('Symbol: two characters, the first one “/”, “\\” or an overlay digit or letter.');
+  if(!fin(f.freq)||f.freq<150e6||f.freq>960e6) e.push('Frequency outside the SX1262 range (150–960 MHz).');
+  if(capOK(CAP.circ)){const ce=circErr(f.circ);if(ce)e.push(ce);}
+  if(!f.tz&&capOK(CAP.tz)) e.push('Time zone: enter an offset such as +5:30 or -3 (−12 to +14 hours).');
+  return e;
+}
+function onFormInput(e){
+  const own=e&&e.target&&e.target.name==='preset'&&e.target.value==='own';
+  const f=formState();
+  $('#symOwnWrap').hidden=$('#sym').value!=='own';
+  $('#cmtCount').textContent=`${f.cmt.length}/32`;
+  $('#callHint').textContent=f.base?`Transmitted callsign: ${f.callFull}`:'Without a callsign the T-Echo does not transmit.';
+  $('#call').classList.toggle('bad',!!f.base&&!(/^[A-Z0-9]{3,6}$/.test(f.base)&&/\d/.test(f.base)&&/[A-Z]/.test(f.base)));
+  const fb=!fin(f.freq)||f.freq<150e6||f.freq>960e6;$('#freq').classList.toggle('bad',fb);
+  const [sf,bw,cr,ld]=f.mod,ts=Math.pow(2,sf)/bwk(bw);
+  $('#radioHint').textContent=(fb?'Frequency outside 150–960 MHz. ':(f.freq<410e6||f.freq>525e6?'Note: the 433 MHz T-Echo has its antenna and filters for the 70 cm band. ':''))+
+    `Symbol ${fmt(ts,ts<10?2:1)} ms, LDRO ${ld?'on':'off'}, a 50 B packet takes about ${fmt(toaMs(sf,bw,cr,ld,50)/1000,2)} s.`;
+  $$('#fAlt,#fDao').forEach(el=>el.closest('.c').classList.toggle('off',$('#fCompress').checked));
+  renderCaps(f);
+  if(own){if(e.type==='change')$('#freq').focus();}else detectPreset();
+  markChanged();
+}
+function renderCaps(f){
+  const okTz=capOK(CAP.tz),okG=capOK(CAP.gnss),okC=capOK(CAP.cint),own=$('#tz').value==='own';
+  $('#tz').disabled=!okTz;$('#tzOwnWrap').hidden=!own||!okTz;$('#tzDstWrap').hidden=!own||!okTz;
+  $('#fGnss').disabled=!okG;$('#fGnssWrap').classList.toggle('off',!okG);
+  $('#fGnssWrap').title=okG?'':'This firmware does not remember the GNSS state after power-off.';
+  $('#tzOff').classList.toggle('bad',own&&!f.tz);
+  let h;
+  if(!okTz) h='This firmware has no time zone: the clock shows UTC. Flash the firmware from github.com/SP9TKN/t-echo-lora-aprs (December 2026 or newer).';
+  else if(!f.tz) h='Enter an offset, e.g. +5:30, -3 or 2.';
+  else{const n=tzAt(f.tz,Date.now()/1000);
+    h=`The T-Echo will now show ${n.hm} ${n.label}. Only the clock on the display; APRS packets always use UTC. Takes effect immediately, no reset. On the T-Echo: GNSS Utilities → Time zone.`;}
+  $('#tzHint').textContent=h;
+  $('#cint').disabled=!okC;
+  if(!okC) h='This firmware always uses the automatic comment interval.';
+  else{
+    const [sf,bw,cr,ld]=f.mod,len=f.cmt.length,base=toaMs(sf,bw,cr,ld,50),withC=toaMs(sf,bw,cr,ld,51+len);
+    h=(f.cint===0?'At most every 10 minutes and only after more than 10 frames without it, at the latest after 60 minutes. ':
+      f.cint===1?'In every position frame. ':`In the first position frame after the tracker starts, then in every ${ordinal(f.cint)} one. `)+
+      (len?`With the comment (${len} characters) a 50 B frame takes ${fmt(withC/1000,2)} s instead of ${fmt(base/1000,2)} s. `:'The comment is empty, nothing is added. ')+
+      'Takes effect immediately. On the T-Echo: APRS Config → Advanced → Comment.';
+  }
+  $('#cintHint').textContent=h;
+  const okCi=capOK(CAP.circ),ce=okCi?circErr(f.circ):'';
+  for(let i=1;i<=4;i++){$('#ring'+i).disabled=!okCi;$('#ring'+i).classList.toggle('bad',!!ce&&/ring/i.test(ce));}
+  const okU=capOK(CAP.units);$('#units').disabled=!okU;
+  $('#unitsHint').textContent=okU?'For everything the T-Echo shows: GNSS, speed, distances, weather, Circles. APRS packets always use the APRS units. Takes effect immediately.':'This firmware always shows metric units.';
+  $('#circAge').disabled=!okCi;$('#circAge').classList.toggle('bad',!!ce&&/minutes/.test(ce));
+  $('#circHint').textContent=!okCi?'This firmware has no Circles screen.':(ce||'Your position in the middle, north up; the largest ring sets the scale. Stations the T-Echo heard (receiver on) are shown with their callsign, those beyond the scale at the edge. 0 minutes = all stations. Takes effect immediately.');
+}
+function markChanged(){
+  $$('.chg').forEach(el=>el.classList.remove('chg'));
+  const d=S.dev;if(!d)return;const f=formState();
+  const mark=(sel,on)=>{if(on)$(sel).closest('.f,.c').classList.add('chg');};
+  mark('#call',f.callFull!==d.callFull);mark('#ssid',f.callFull!==d.callFull);mark('#cmt',f.cmt!==d.cmt);mark('#sym',f.sym!==d.sym);
+  if(d.auth){mark('#pwr',f.pwr!==d.pwr);mark('#freq',f.freq!==d.freq);['#sf','#bw','#cr','#ldro'].forEach((s,i)=>mark(s,f.mod[i]!==d.mod[i]));
+    for(const k in FLAGBITS)mark('#'+k,(f.flags&FLAGBITS[k])!==(d.flags&FLAGBITS[k]));mark('#digi',(f.flags&0x300)!==(d.flags&0x300));
+    if(d.tz)mark('#tz',!tzEq(f.tz,d.tz));
+    if(d.cint!=null)mark('#cint',f.cint!==d.cint);
+    if(d.circ){const ch=!circEq(f.circ,d.circ);for(let i=1;i<=4;i++)mark('#ring'+i,ch);mark('#circAge',ch);}
+    if(d.units!=null)mark('#units',f.units!==d.units);}
+}
+async function saveSettings(){
+  const f=formState(),err=validateForm(f);
+  if(err.length){msg(err.join(' '),'err');return false;}
+  const d=S.dev||{},unk=!d.auth,jobs=[],reset=[];
+  if(f.callFull!==d.callFull) jobs.push(['callsign',()=>writeDirect('call',f.callFull,ID.call,v=>dec(v)===f.callFull)]);
+  if(f.cmt!==d.cmt) jobs.push(['comment',f.cmt?()=>writeDirect('cmt',f.cmt,ID.cmt,v=>dec(v)===f.cmt):async()=>{await writeSetting(ID.cmt,new Uint8Array([0]));reset.push('empty comment');}]);
+  if(f.sym!==d.sym) jobs.push(['symbol',()=>writeDirect('sym',f.sym,ID.sym,v=>v.length>=2&&String.fromCharCode(v[0],v[1])===f.sym,600)]);
+  if(unk||f.pwr!==d.pwr){jobs.push(['power',()=>writeSetting(ID.pwr,new Uint8Array([f.pwr]))]);reset.push('power');}
+  if(unk||f.flags!==d.flags){jobs.push(['packet options',()=>writeSetting(ID.flags,le32(f.flags))]);reset.push('packet options');}
+  if(unk||f.freq!==d.freq){jobs.push(['frequency',()=>writeSetting(ID.freq,le32(f.freq))]);reset.push('frequency');}
+  if(unk||!eqArr(f.mod,d.mod)){jobs.push(['modulation',()=>writeSetting(ID.mod,new Uint8Array(f.mod))]);reset.push('modulation');}
+  if(d.tz&&f.tz&&!tzEq(f.tz,d.tz)) jobs.push(['time zone',()=>writeSetting(ID.tz,encTz(f.tz))]); // works immediately
+  if(d.cint!=null&&f.cint!==d.cint) jobs.push(['comment interval',()=>writeSetting(ID.cint,new Uint8Array([f.cint]))]); // works immediately
+  if(d.circ&&!circErr(f.circ)&&!circEq(f.circ,d.circ)) jobs.push(['circles screen',()=>writeSetting(ID.circ,encCirc(f.circ))]); // works immediately
+  if(d.units!=null&&f.units!==d.units) jobs.push(['units',()=>writeSetting(ID.units,new Uint8Array([f.units]))]); // works immediately
+  if(!jobs.length){msg('Nothing changed.','');return true;}
+  S.busy=true;updateButtons();
+  progStart(`Saving: ${jobs[0][0]}`,jobs.length+1,SLOW_HINT);
+  try{
+    for(const [i,[n,run]] of jobs.entries()){if(i)progStep(`Saving: ${n}`);msg(`Saving: ${n}…`,'');await gq(run);log('Saved: '+n);await sleep(150);}
+    progStep('Checking what the T-Echo stored');
+    let ok=false;
+    for(let i=0;i<4&&!ok;i++){await sleep(300);await gq(()=>readAll(false));const e=S.dev;
+      ok=e.callFull===f.callFull&&e.cmt===f.cmt&&e.sym===f.sym&&(!e.auth||(e.pwr===f.pwr&&e.flags===f.flags&&e.freq===f.freq&&eqArr(e.mod,f.mod)&&(!e.tz||tzEq(e.tz,f.tz))&&(e.cint==null||e.cint===f.cint)&&(!e.circ||circEq(e.circ,f.circ))&&(e.units==null||e.units===f.units)));}
+    if(!ok) throw new Error('after saving, the T-Echo returns different values than sent');
+    msg(`Saved and verified: ${jobs.map(j=>j[0]).join(', ')}.`+(reset.length?` Press reset on the T-Echo (top left button) to apply: ${[...new Set(reset)].join(', ')}.`:' Everything takes effect immediately, no reset needed.'),'ok');
+    progEnd(true,'Saved and verified.');
+    return true;
+  }catch(e){msg('Save error: '+e.message+authTip(e),'err');log('Save error: '+e.message);progEnd(false,'Saving failed: '+e.message);return false;}
+  finally{S.busy=false;updateButtons();}
+}
+
+/* ---------- calibration ---------- */
+const CAL={rows:[],undo:null};
+function calFlags(){return ($('#cEn').checked?1:0)|($('#cDew').checked?2:0)|($('#cHeat').checked&&capOK(CAP.heat)?4:0);}
+function calTau(){const v=num($('#cTau').value);return fin(v)&&Number.isInteger(v)&&v>=1&&v<=255?v:NaN;}
+function renderCalCaps(){const ok=capOK(CAP.heat);$('#cHeat').disabled=!ok;$('#cHeatWrap').classList.toggle('off',!ok);$('#cHeatWrap').title=ok?'':'This firmware has no heating model.';
+  $('#cTau').disabled=!ok||!$('#cHeat').checked;$('#cTau').classList.toggle('bad',!$('#cTau').disabled&&!fin(calTau()));}
+function filled(){ // complete rows, sorted, with empty RH/p filled in
+  const v=CAL.rows.filter(r=>fin(r.t)&&fin(r.dT)).slice().sort((a,b)=>a.t-b.t).map(r=>({t:r.t,dT:r.dT,dH:r.dH,dP:r.dP,src:r}));
+  for(const k of ['dH','dP']){const known=v.filter(r=>fin(r[k]));for(const r of v){r['f'+k]=!fin(r[k]);if(!fin(r[k]))r[k]=known.length?interpCol(known,k,r.t):0;}}
+  return v;
+}
+function calForWrite(){
+  const bad=CAL.rows.filter(r=>!(fin(r.t)&&fin(r.dT))&&(r.t!=null||r.dT!=null||r.dH!=null||r.dP!=null));
+  if(bad.length) return {err:'Fill in the sensor temperature and the T correction in every row, or delete the empty rows.'};
+  const v=filled().map(r=>({t:r2(r.t),dT:r2(r.dT),dH:r2(r.dH),dP:r2(r.dP)}));
+  if(v.length>16) return {err:'At most 16 rows.'};
+  for(let i=1;i<v.length;i++) if(v[i].t===v[i-1].t) return {err:`Two rows have the same sensor temperature (${fmt(v[i].t,2)} °C).`};
+  for(const r of v){if(r.t<-60||r.t>90) return {err:'Sensor temperature outside −60…90 °C.'};
+    if(Math.abs(r.dT)>50||Math.abs(r.dH)>50||Math.abs(r.dP)>100) return {err:'Correction too large (T up to ±50 °C, RH up to ±50 %, p up to ±100 hPa).'};}
+  const tau=calTau();
+  if((calFlags()&4)&&!fin(tau)) return {err:'Warm-up time constant: whole minutes from 1 to 255.'};
+  return {rows:v,tau:fin(tau)?tau:0};
+}
+function recalcDew(){ // the RH correction depends on whether humidity is recalculated via the dew point
+  for(const r of CAL.rows) if(r.m&&fin(r.m.href)&&fin(r.m.hr)) r.dH=r2(r.m.href-($('#cDew').checked?rhPhys(r.m.tr,r.m.hr,r.m.tref):r.m.hr));
+}
+function sortRows(){CAL.rows.sort((a,b)=>(fin(a.t)?a.t:1e9)-(fin(b.t)?b.t:1e9));}
+function saveDraft(){store.set('techo-calibration-v1',{flags:calFlags(),tau:$('#cTau').value,rows:CAL.rows});}
+const COLNAME={t:'sensor temperature',dT:'temperature correction',dH:'humidity correction',dP:'pressure correction'};
+function renderTable(){
+  const f=filled(),byRef=new Map(f.map(r=>[r.src,r])),tb=$('#calTab tbody');
+  const cell=(r,k,i,d)=>{const fr=byRef.get(r),ph=fr&&fr['f'+k]?fmt(fr[k],d):'';const val=fin(r[k])?fmt(r[k],d):(r[k]===null||r[k]===undefined?'':String(r['s'+k]||''));
+    return `<td><input data-i="${i}" data-k="${k}" inputmode="decimal" autocomplete="off" value="${esc(val)}" placeholder="${ph}" aria-label="${COLNAME[k]}, row ${i+1}" class="${Number.isNaN(r[k])?'bad':''}"></td>`;};
+  tb.innerHTML=CAL.rows.length?CAL.rows.map((r,i)=>`<tr>${cell(r,'t',i,2)}${cell(r,'dT',i,2)}${cell(r,'dH',i,2)}${cell(r,'dP',i,2)}<td><button class="btn ghost del" data-del="${i}">Delete</button></td></tr>`).join(''):'<tr class="empty"><td colspan="5">No rows. Add a measurement point above or an empty row.</td></tr>';
+  const n=f.length;$('#tabCount').textContent=`${n}/16 rows`;$('#tabCount').dataset.kind=n>16?'err':'';
+  drawCharts();
+}
+tbInit();
+function tbInit(){
+  const tb=$('#calTab tbody');
+  tb.addEventListener('input',e=>{const el=e.target;if(!el.dataset.k)return;const r=CAL.rows[+el.dataset.i],k=el.dataset.k,v=num(el.value);r[k]=v;r['s'+k]=el.value;r.m=null;el.classList.toggle('bad',Number.isNaN(v));saveDraft();drawCharts();});
+  tb.addEventListener('change',e=>{if(e.target.dataset.k){sortRows();renderTable();}});
+  tb.addEventListener('click',e=>{const i=e.target.dataset.del;if(i===undefined)return;const prev=CAL.rows.slice();CAL.rows.splice(+i,1);saveDraft();renderTable();msg('Row deleted.','',()=>{CAL.rows=prev;saveDraft();renderTable();});});
+}
+function addPoint(){
+  const tr=num($('#rawT').value),hr=num($('#rawH').value),pr=num($('#rawP').value),tref=num($('#refT').value),href=num($('#refH').value),pref=num($('#refP').value);
+  if(!fin(tr)||!fin(tref)){msg('Needed: the reference thermometer reading and the T-Echo temperature.','err');return false;}
+  if(href!=null&&!(fin(href)&&fin(hr))){msg('The humidity correction also needs the T-Echo humidity.','err');return false;}
+  if(pref!=null&&!(fin(pref)&&fin(pr))){msg('The pressure correction also needs the T-Echo pressure.','err');return false;}
+  const row={t:r2(tr),dT:r2(tref-tr),dH:null,dP:null,m:{tr,hr,pr,tref,href,pref}};
+  if(fin(href)) row.dH=r2(href-($('#cDew').checked?rhPhys(tr,hr,tref):hr));
+  if(fin(pref)) row.dP=r2(pref-pr);
+  const prev=CAL.rows.slice(),same=CAL.rows.findIndex(r=>fin(r.t)&&Math.abs(r.t-row.t)<0.05);
+  if(same>=0) CAL.rows[same]=row; else CAL.rows.push(row);
+  sortRows();saveDraft();renderTable();
+  const L=S.live,cold=connected()&&L&&L.level!=null&&L.level<0.95;
+  msg((same>=0?'Replaced row ':'Added row ')+`${fmt(row.t,2)} °C: T correction ${fmt(row.dT,2)} °C`+(fin(row.dH)?`, RH ${fmt(row.dH,2)} %`:'')+(fin(row.dP)?`, p ${fmt(row.dP,2)} hPa`:'')+'.'+
+    (cold?` Note: the T-Echo has only warmed up to ${fmt(L.level*100,0)} %; for the table wait until about 95 %.`:''),cold?'warn':'ok',()=>{CAL.rows=prev;saveDraft();renderTable();});
+  return true;
+}
+async function saveCal(){
+  const r=calForWrite();if(r.err){msg(r.err,'err');return false;}
+  const bytes=encodeCal(r.rows,calFlags(),r.tau);
+  if(!checkCalBytes(bytes)){msg('The table failed the check.','err');return false;}
+  S.busy=true;updateButtons();progStart('Saving the calibration table',2,SLOW_HINT);
+  try{
+    msg('Saving the table…','');
+    await gq(()=>writeSetting(ID.cal,bytes));
+    progStep('Checking the stored table');
+    let back=null;
+    for(let i=0;i<6;i++){await sleep(250*(i+1));back=await gq(()=>selRead(ID.cal));if(back&&back.length>=bytes.length&&bytes.every((x,j)=>back[j]===x))break;back=null;}
+    if(!back) throw new Error('the T-Echo returns a different table than sent');
+    S.calDev=decodeCal(back);log(`Calibration table saved (${rowsTxt(r.rows.length)}, flags ${calFlags()}, time constant ${r.tau||20} min)`);
+    msg(`Saved and verified: ${rowsTxt(r.rows.length)}. The T-Echo applies the table immediately`+(calFlags()&1?' (asterisk next to the values on the weather screen).':', but the calibration is disabled.'),'ok');
+    progEnd(true,'Table saved and verified.');
+    if(curTab==='kal'&&connected())await gq(pollLive);
+    return true;
+  }catch(e){msg('Table save error: '+e.message+authTip(e),'err');log('Table save error: '+e.message);progEnd(false,'Saving the table failed: '+e.message);return false;}
+  finally{S.busy=false;updateButtons();}
+}
+function setCalOptions(flags,tau){$('#cEn').checked=!!(flags&1);$('#cDew').checked=!!(flags&2);$('#cHeat').checked=!!(flags&4);$('#cTau').value=String(tau||20);renderCalCaps();}
+async function readCal(){
+  progStart('Reading the calibration table',0,SLOW_HINT);
+  try{
+    const c=await gq(()=>selRead(ID.cal)),d=c?decodeCal(c):{flags:0,tau:0,rows:[]};
+    if(!d) throw new Error('unknown table format');
+    S.calDev=d;const prev={rows:CAL.rows.slice(),flags:calFlags(),tau:$('#cTau').value};
+    CAL.rows=d.rows.map(r=>({...r}));if(c)setCalOptions(d.flags,d.tau);
+    saveDraft();renderTable();
+    msg(c?`Read the table from the T-Echo: ${rowsTxt(d.rows.length)}.`:'The T-Echo has no table stored yet.','ok',()=>{CAL.rows=prev.rows;setCalOptions(prev.flags,prev.tau);saveDraft();renderTable();});
+    progEnd(true,'Table read.');
+  }catch(e){msg('Table read error: '+e.message+authTip(e),'err');progEnd(false,'Reading the table failed: '+e.message);}
+}
+
+/* ---------- live readout ---------- */
+let liveTimer=null;
+function liveStart(){if(liveTimer||!connected()||!S.calOK)return;gq(pollLive).catch(()=>{});liveTimer=setInterval(()=>{if(connected())gq(pollLive).catch(e=>log('Live readout: '+e.message));},3000);}
+function liveStop(){clearInterval(liveTimer);liveTimer=null;}
+async function pollLive(){const b=await selRead(ID.live);if(!b){S.calOK=false;$('#calUnsup').hidden=false;liveStop();updateButtons();return;}handleLive(b);}
+function handleLive(b){
+  const dv=new DataView(b.buffer,b.byteOffset,b.byteLength),st=b[0];
+  const L={present:!!(st&1),has:!!(st&2),active:!!(st&4),tracker:!!(st&8),heating:!!(st&16),level:(S.caps&CAP.heat)&&b.length>=4?dv.getUint16(2,true)/10000:null};
+  if(L.present&&L.has&&b.length>=32){
+    L.raw=[dv.getFloat32(4,true),dv.getFloat32(8,true),dv.getFloat32(12,true)];L.cor=[dv.getFloat32(16,true),dv.getFloat32(20,true),dv.getFloat32(24,true)];
+    L.age=dv.getUint32(28,true);L.ts=Date.now()-L.age;
+    const last=S.hist[S.hist.length-1];if(!last||Math.abs(L.ts-last.ts)>2000)S.hist.push({ts:L.ts,raw:L.raw});
+    const cut=Date.now()-3600e3;while(S.hist.length&&S.hist[0].ts<cut)S.hist.shift();
+  }
+  S.live=L;renderLive();
+}
+function avg2min(){const c=Date.now()-120e3,h=S.hist.filter(x=>x.ts>=c);if(!h.length)return null;return {n:h.length,v:[0,1,2].map(i=>h.reduce((s,x)=>s+x.raw[i],0)/h.length)};}
+function trend10(){const c=Date.now()-600e3,h=S.hist.filter(x=>x.ts>=c);if(h.length<4||h[h.length-1].ts-h[0].ts<180e3)return null;
+  const mx=h.reduce((s,x)=>s+x.ts,0)/h.length,my=h.reduce((s,x)=>s+x.raw[0],0)/h.length;let a=0,b=0;for(const x of h){a+=(x.ts-mx)*(x.raw[0]-my);b+=(x.ts-mx)**2;}return b?a/b*600e3:null;}
+function renderLive(){
+  const L=S.live,st=$('#liveState'),c=connected();
+  if(!c){st.textContent='not connected';st.dataset.kind='';}
+  else if(!S.calOK){st.textContent='not in firmware';st.dataset.kind='err';}
+  else if(!L||!L.present){st.textContent='no BME280 sensor';st.dataset.kind='err';}
+  else{st.textContent=liveTimer?'live, every 3 s':'connected';st.dataset.kind='ok';}
+  const has=c&&L&&L.raw,lvl=L&&L.level!=null?L.level:1;
+  $('#lT').textContent=has?fmt(L.raw[0],2)+' °C':'–';$('#lH').textContent=has?fmt(L.raw[1],1)+' %':'–';$('#lP').textContent=has?fmt(L.raw[2],1)+' hPa':'–';
+  const cr=calForWrite(),page=has&&cr.rows?calApply(cr.rows,calFlags(),...L.raw,lvl):null;
+  const sub=(i,d,u)=>{if(!has)return '';let s=L.active?`after correction in the T-Echo: ${fmt(L.cor[i],d)} ${u}`:'calibration in the T-Echo is off';
+    if(page&&cr.rows.length&&(!L.active||Math.abs(page[i]-L.cor[i])>=0.01))s+=` · with the table on this page: ${fmt(page[i],d)} ${u}`;return s;};
+  $('#lTc').textContent=sub(0,2,'°C');$('#lHc').textContent=sub(1,1,'%');$('#lPc').textContent=sub(2,1,'hPa');
+  let info='';
+  if(has){
+    info=`Readout from ${Math.round(L.age/1000)} s ago. Tracker ${L.tracker?'on':'OFF, take the table measurements with the tracker on'}.`;
+    if(L.level!=null){const tau=(S.calDev&&S.calDev.tau)||20;
+      info+=L.heating?` GNSS powered, warm-up ${fmt(L.level*100,0)} % (time constant ${tau} min).`:` GNSS off, warm-up ${fmt(L.level*100,0)} % and falling.`;}
+    const t=trend10();info+=t==null?' Trend: not enough data yet (needs about 3 minutes).':` Trend ${fmt(t,2)} °C per 10 min, ${Math.abs(t)<0.1?'stable':Math.abs(t)<0.3?'almost stable':'the temperature is changing'}.`;
+    if(L.active&&S.calDev){const p=calApply(S.calDev.rows,S.calDev.flags,...L.raw,lvl),dm=Math.max(...p.map((x,i)=>Math.abs(x-L.cor[i])));
+      info+=dm<0.02?' T-Echo and page calculations match.':` Warning: the T-Echo calculates differently from this page (difference ${fmt(dm,3)}).`;}
+    const a=avg2min();
+    if(a&&$('#rawT').dataset.auto!=='0'){$('#rawT').value=fmt(a.v[0],2).replace('−','-');$('#rawH').value=fmt(a.v[1],1).replace('−','-');$('#rawP').value=fmt(a.v[2],1).replace('−','-');
+      $('#rawHint').textContent=`The “T-Echo” fields are the average of ${a.n} readout${a.n===1?'':'s'} from the last 2 minutes. You can edit them.`;}
+  }else if(c&&S.calOK&&L&&L.present) info='The sensor has not delivered a readout yet. Readouts come every 15 s while the sensor is powered (e.g. with the tracker on).';
+  else if(c&&!S.calOK) info='This firmware does not send sensor readouts.';
+  else info='Connect to the T-Echo to see the readouts.';
+  $('#liveInfo').textContent=info;drawSpark();
+}
+
+/* ---------- APRS messages (virtual settings 0x21..0x23, src/settings.h) ---------- */
+const MSG={changes:-1,list:[],timer:null,rx:false,hold:false,own:true,pending:0};
+function parseMsgEntry(b){
+  const dv=new DataView(b.buffer,b.byteOffset,b.byteLength);
+  const e={count:b[0],index:b[1],seq:dv.getUint32(2,true),dir:b[6],state:b[7],tries:b[8],timeValid:!!(b[9]&1),time:dv.getUint32(10,true)};
+  let p=14;const str=()=>{let q=b.indexOf(0,p);if(q<0)q=b.length;const t=new TextDecoder().decode(b.subarray(p,q));p=q+1;return t;};
+  e.peer=str();e.msgno=str();e.text=str();return e;
+}
+async function msgEntry(i){
+  const v=await xfer(new Uint8Array([ID.msgs,i])),b0=v.getUint8(0);
+  if((b0&0x7f)!==ID.msgs) throw new Error('unexpected answer from the T-Echo');
+  return (b0&0x80)?null:parseMsgEntry(u8(v).slice(1));
+}
+async function msgPoll(force){
+  if(!connected()||!(S.caps&CAP.msg)) return;
+  const s=await selRead(ID.msgs);if(!s||s.length<7) return;
+  const changes=new DataView(s.buffer,s.byteOffset,s.byteLength).getUint32(2,true);
+  MSG.rx=!!(s[6]&1);MSG.hold=!!(s[6]&2);MSG.own=!!(s[6]&4);MSG.pending=s[1];
+  if(force||changes!==MSG.changes){const list=[];for(let i=0;i<s[0];i++){const e=await msgEntry(i);if(e)list.push(e);}MSG.list=list;MSG.changes=changes;}
+  renderMsgs();
+}
+function msgStart(){if(MSG.timer||!connected()||!(S.caps&CAP.msg))return;gq(()=>msgPoll(true)).catch(e=>log('Messages: '+e.message));
+  MSG.timer=setInterval(()=>{if(connected()&&!S.busy)gq(()=>msgPoll(false)).catch(e=>log('Messages: '+e.message));},3000);}
+function msgStop(){clearInterval(MSG.timer);MSG.timer=null;}
+function fmtMsgTime(e){return e.timeValid?new Date(e.time*1000).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'time unknown (no GNSS time yet)';}
+function msgStateTxt(e){if(e.dir!==1)return '';return {1:`waiting for the confirmation (sent ${e.tries} of 4)`,2:'delivered, confirmed by the addressee',3:'rejected by the addressee',4:'no confirmation'}[e.state]||'';}
+function renderMsgs(){
+  const c=connected(),ok=c&&!!(S.caps&CAP.msg),el=$('#msgList'),st=$('#msgState');
+  $('#msgUnsup').hidden=!(c&&S.dev&&S.dev.auth&&!(S.caps&CAP.msg));
+  if(!c){st.textContent='not connected';st.dataset.kind='';}
+  else if(!ok){st.textContent='not in firmware';st.dataset.kind='err';}
+  else{st.textContent=MSG.rx?(MSG.hold?'receiver on (waiting for confirmations)':'receiver on'):'receiver off';st.dataset.kind=MSG.rx?'ok':'';}
+  $('#msgRx').checked=MSG.rx;$('#msgRx').disabled=!ok;
+  if(!ok) el.innerHTML=`<p class="empty-msg">${c?'This firmware has no messages.':'Connect to the T-Echo to see its messages.'}</p>`;
+  else if(!MSG.list.length) el.innerHTML=`<p class="empty-msg">No messages yet.${MSG.own?'':' Set your callsign first.'}</p>`;
+  else{
+    el.innerHTML=MSG.list.slice().reverse().map(e=>{const out=e.dir===1,stt=msgStateTxt(e),kind=e.state===2?'ok':(e.state===3||e.state===4)?'err':'';
+      return `<div class="mi${out?' out':''}"><div class="meta"><span>${out?'to':'from'} <b>${esc(e.peer)}</b></span><span>${esc(fmtMsgTime(e))}</span></div><div class="txt">${esc(e.text)}</div>${stt?`<div class="st ${kind}">${esc(stt)}</div>`:''}</div>`;}).join('');
+    el.scrollTop=el.scrollHeight;
+  }
+  updateButtons();
+}
+async function sendMsg(){
+  const to=$('#msgTo').value.trim().toUpperCase(),text=cleanMsg($('#msgText').value).trim();
+  if(!/^[A-Z0-9-]{1,9}$/.test(to)){msg('To: a callsign with SSID, e.g. N0CALL-9 (up to 9 characters).','err');return false;}
+  if(!text){msg('Write the message text.','err');return false;}
+  const enc=new TextEncoder(),t8=enc.encode(to),x8=enc.encode(text),b=new Uint8Array(2+t8.length+x8.length);
+  b[0]=ID.send;b.set(t8,1);b[1+t8.length]=0;b.set(x8,2+t8.length);
+  S.busy=true;updateButtons();progStart('Handing the message over to the T-Echo',0,SLOW_HINT);
+  try{
+    const v=await gq(()=>xfer(b)),b0=v.getUint8(0);
+    if((b0&0x7f)!==ID.send) throw new Error('unexpected answer from the T-Echo');
+    if(b0&0x80){const code=v.byteLength>1?v.getUint8(1):0;throw new Error({1:'invalid callsign',2:'invalid text',3:'set your callsign in the T-Echo first',4:'4 messages are still waiting for a confirmation, wait a moment'}[code]||'the T-Echo refused the message');}
+    $('#msgText').value='';$('#msgCount').textContent='0/67';
+    msg(`Message to ${to} handed over. The T-Echo transmits it now and waits for the confirmation.`,'ok');log('Message queued for '+to);
+    progEnd(true,'Message handed over to the T-Echo.');
+    await gq(()=>msgPoll(true));
+    return true;
+  }catch(e){msg('Sending failed: '+e.message+authTip(e),'err');progEnd(false,'Sending failed: '+e.message);return false;}
+  finally{S.busy=false;updateButtons();}
+}
+async function setRx(on){
+  try{const v=await gq(()=>xfer(new Uint8Array([ID.rx,on?1:0])));if(!(v.getUint8(0)&0x80)&&v.byteLength>1)MSG.rx=!!v.getUint8(1);await gq(()=>msgPoll(false));}
+  catch(e){msg('Receiver: '+e.message+authTip(e),'err');}
+  renderMsgs();
+}
+
+/* ---------- firmware: version, latest release, bootloader ---------- */
+const FW={checked:false,release:null,error:'',armed:0};
+async function fetchLatestRelease(){
+  if(DEMO) return {tag_name:'v1.2-sp9tkn-261205-0948',name:'Demo release',published_at:'2026-12-05T09:00:00Z',html_url:'#',assets:[
+    {name:'t-echo-lora-aprs-v1.2-sp9tkn-261205-0948.uf2',browser_download_url:'#update',size:395264},
+    {name:'t-echo-lora-aprs-with-sd-v1.2-sp9tkn-261205-0948.uf2',browser_download_url:'#with-sd',size:707584}]};
+  const r=await fetch(`https://api.github.com/repos/${REPO}/releases/latest`,{headers:{Accept:'application/vnd.github+json'}});
+  if(r.status===404) return null;
+  if(!r.ok) throw new Error('GitHub answered '+r.status);
+  return r.json();
+}
+async function checkRelease(){
+  FW.checked=true;FW.error='';$('#fwRelease').textContent='Checking GitHub…';
+  try{FW.release=await fetchLatestRelease();}catch(e){FW.release=null;FW.error=e.message;}
+  renderFw();
+}
+const fwAsset=(rel,sd)=>rel&&(rel.assets||[]).find(a=>/\.uf2$/i.test(a.name)&&(/with-sd/i.test(a.name)===sd));
+function renderFw(){
+  const c=connected(),dev=S.dev,ok=c&&!!(S.caps&CAP.fw),st=$('#fwState');
+  const ver=ok&&dev?dev.version:null;
+  if(!c){st.textContent='not connected';st.dataset.kind='';$('#fwDevice').textContent='Connect to the T-Echo to read its firmware version.';}
+  else if(!ok){st.textContent='unknown version';st.dataset.kind='err';$('#fwDevice').textContent='This firmware does not report its version (older than December 2026). Install the latest release below.';}
+  else{st.textContent='connected';st.dataset.kind='ok';$('#fwDevice').textContent='Version on the T-Echo: '+(ver||'unknown');}
+  const rel=FW.release,up=fwAsset(rel,false),sd=fwAsset(rel,true),dl=$('#fwDownloads');
+  if(!FW.checked){$('#fwRelease').textContent='';dl.innerHTML='';}
+  else if(FW.error){$('#fwRelease').textContent='Could not check GitHub ('+FW.error+'). The releases are at github.com/'+REPO+'/releases.';dl.innerHTML=`<a class="btn ghost" href="https://github.com/${REPO}/releases" target="_blank" rel="noopener" style="display:inline-flex;align-items:center">Open the releases page</a>`;}
+  else if(!rel){$('#fwRelease').textContent='No release published yet.';dl.innerHTML='';}
+  else{
+    const date=rel.published_at?new Date(rel.published_at).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):'';
+    let t=`${rel.tag_name}${date?', '+date:''}.`;
+    if(ver){const same=[up,sd].some(a=>a&&a.name.includes(ver));t+=same?' Your T-Echo has this version.':' Your T-Echo has '+ver+': an update is available.';}
+    $('#fwRelease').textContent=t;
+    const btn=(a,label,cls)=>a?`<a class="btn${cls}" href="${esc(a.browser_download_url)}" download style="display:inline-flex;align-items:center">${label} (${Math.round(a.size/1024)} kB)</a>`:'';
+    dl.innerHTML=btn(up,'Download update','')+btn(sd,'Download with SoftDevice (first installation)',' ghost')+(rel.html_url&&rel.html_url!=='#'?`<a class="btn ghost" href="${esc(rel.html_url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center">Release notes</a>`:'');
+  }
+  $('#btnBoot').textContent=FW.armed>Date.now()?'Click again to restart':'Restart into bootloader';
+  updateButtons();
+}
+async function restartBootloader(){
+  if(!(FW.armed>Date.now())){FW.armed=Date.now()+5000;renderFw();setTimeout(renderFw,5100);msg('Click the button again within 5 s to restart the T-Echo into the bootloader.','warn');return false;}
+  FW.armed=0;renderFw();
+  try{
+    const v=await gq(()=>xfer(new Uint8Array([ID.boot,0x57]))),b0=v.getUint8(0);
+    if((b0&0x7f)!==ID.boot||(b0&0x80)) throw new Error('the T-Echo refused');
+    msg('The T-Echo shows “Firmware update” and restarts into the bootloader. Now copy the .uf2 file onto the TECHOBOOT drive.','ok');log('Restart into the bootloader');
+    return true;
+  }catch(e){msg('Restart failed: '+e.message+authTip(e),'err');return false;}
+}
+
+/* ---------- charts ---------- */
+function niceTicks(lo,hi,n){const raw=(hi-lo)/n,p=Math.pow(10,Math.floor(Math.log10(raw))),st=[1,2,2.5,5,10].map(m=>m*p).find(s=>s>=raw);const out=[];for(let v=Math.ceil(lo/st)*st;v<=hi+st*1e-6;v+=st)out.push(Math.abs(v)<st*1e-6?0:+v.toFixed(6));return out;}
+const tickDec=a=>{for(let d=0;d<3;d++)if(a.every(v=>Math.abs(v*10**d-Math.round(v*10**d))<1e-6))return d;return 3;};
+const CHARTS=[['#chT','dT','°C',2],['#chH','dH','%',2],['#chP','dP','hPa',2]];
+function drawCharts(){const f=filled();for(const c of CHARTS)drawChart($(c[0]),f,c[1],c[2],c[3]);}
+function drawChart(svg,rows,key,unit,dec){
+  const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+  if(!rows.length){svg.innerHTML=`<text class="ax" x="${W/2}" y="${H/2}" text-anchor="middle">no points</text>`;svg._pts=null;return;}
+  const m={l:44,r:12,t:12,b:26},ts=rows.map(r=>r.t),vs=rows.map(r=>r[key]);
+  let x0=Math.min(...ts)-5,x1=Math.max(...ts)+5;if(x1-x0<20){const c=(x0+x1)/2;x0=c-10;x1=c+10;}
+  let y0=Math.min(0,...vs),y1=Math.max(0,...vs);if(y1-y0<0.5){y0-=0.5;y1+=0.5;}const pad=(y1-y0)*0.15;y0-=pad;y1+=pad;
+  const X=t=>m.l+(t-x0)/(x1-x0)*(W-m.l-m.r),Y=v=>m.t+(1-(v-y0)/(y1-y0))*(H-m.t-m.b);
+  const xt=niceTicks(x0,x1,W<300?3:5),yt=niceTicks(y0,y1,4),yd=tickDec(yt);
+  let s=yt.map(v=>`<line class="${v===0?'zero':'grid'}" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${fmt(v,yd)}</text>`).join('');
+  s+=xt.map(v=>`<text class="ax" x="${X(v)}" y="${H-6}" text-anchor="middle">${fmt(v,0)}°</text>`).join('');
+  const P=rows.map(r=>[X(r.t),Y(r[key])]);
+  s+=`<path class="ext" d="M${X(x0)},${P[0][1]}H${P[0][0]}M${P[P.length-1][0]},${P[P.length-1][1]}H${X(x1)}"/>`;
+  if(P.length>1)s+=`<path class="ln" d="M${P.map(p=>p.join(',')).join('L')}"/>`;
+  s+=rows.map((r,i)=>`<circle class="pt${r['f'+key]?' hol':''}" cx="${P[i][0]}" cy="${P[i][1]}" r="4.5"/>`).join('');
+  s+='<circle class="hot" r="8" cx="-20" cy="-20"/>';
+  svg.innerHTML=s;svg._pts={P,rows,key,unit,dec};
+}
+function chartHover(e){
+  const svg=e.currentTarget,d=svg._pts,tip=svg.parentNode.querySelector('.tip');if(!d){if(tip)tip.hidden=true;return;}
+  const rc=svg.getBoundingClientRect(),x=e.clientX-rc.left;let bi=0;d.P.forEach((p,i)=>{if(Math.abs(p[0]-x)<Math.abs(d.P[bi][0]-x))bi=i;});
+  const r=d.rows[bi],p=d.P[bi],hot=svg.querySelector('.hot');hot.setAttribute('cx',p[0]);hot.setAttribute('cy',p[1]);
+  tip.hidden=false;tip.style.left=p[0]+'px';tip.style.top=p[1]+'px';
+  tip.textContent=`sensor ${fmt(r.t,2)} °C: correction ${fmt(r[d.key],d.dec)} ${d.unit}${r['f'+d.key]?' (filled in)':''}`;
+}
+for(const c of CHARTS){const svg=$(c[0]),t=document.createElement('div');t.className='tip';t.hidden=true;svg.parentNode.append(t);
+  svg.addEventListener('pointermove',chartHover);svg.addEventListener('pointerleave',()=>{t.hidden=true;const h=svg.querySelector('.hot');if(h)h.setAttribute('cx',-20);});}
+function drawSpark(){
+  const svg=$('#spark'),W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
+  const c=Date.now()-1800e3,h=S.hist.filter(x=>x.ts>=c);
+  if(h.length<2){svg.innerHTML=`<text class="ax" x="0" y="${H/2+4}">the temperature of the last 30 minutes will appear here</text>`;return;}
+  const lo=Math.min(...h.map(x=>x.raw[0])),hi=Math.max(...h.map(x=>x.raw[0])),sp=Math.max(hi-lo,0.4),mid=(lo+hi)/2,y0=mid-sp/2*1.2,y1=mid+sp/2*1.2;
+  const X=t=>(t-c)/1800e3*(W-70),Y=v=>4+(1-(v-y0)/(y1-y0))*(H-8),pts=h.map(x=>X(x.ts).toFixed(1)+','+Y(x.raw[0]).toFixed(1));
+  svg.innerHTML=`<path class="ln" d="M${pts.join('L')}"/><text class="ax" x="${W-64}" y="${Y(hi)+4}">${fmt(hi,2)}°</text><text class="ax" x="${W-64}" y="${Y(lo)+4}">${fmt(lo,2)}°</text>`;
+}
+const ro=new ResizeObserver(()=>{drawCharts();drawSpark();});ro.observe($('#figT'));ro.observe($('.spark'));
+
+/* ---------- files ---------- */
+function profileObj(){const f=formState();return {format:'t-echo-lora-aprs-profile',version:1,callsign:f.base,ssid:$('#ssid').value,comment:f.cmt,symbol:f.sym,power:f.pwr,frequency_hz:f.freq,modulation:f.mod,flags:f.flags,
+  timezone:f.tz?{offset_min:f.tz.off,eu_dst:f.tz.rule===1}:undefined,comment_every_n:f.cint,units:f.units===1?'imperial':'metric',circles:circErr(f.circ)?undefined:{rings_km:f.circ.rings,max_age_min:f.circ.age}};}
+function loadProfile(o){
+  if(o.format==='t-echo-lora-aprs-profil') o={callsign:o.znak,ssid:o.ssid,comment:o.komentarz,symbol:o.symbol,power:o.moc,frequency_hz:o.czestotliwosc_hz,modulation:o.modulacja,flags:o.flagi, // older files
+    timezone:o.strefa?{offset_min:o.strefa.przesuniecie_min,eu_dst:o.strefa.zmiana_czasu_ue}:undefined};
+  else if(o.format!=='t-echo-lora-aprs-profile') throw new Error('this is not a T-Echo profile');
+  const z=o.timezone&&fin(o.timezone.offset_min)?{off:o.timezone.offset_min,rule:o.timezone.eu_dst?1:0}:undefined;
+  const ci=Number.isInteger(o.comment_every_n)&&o.comment_every_n>=0&&o.comment_every_n<=100?o.comment_every_n:undefined;
+  const cc=o.circles&&Array.isArray(o.circles.rings_km)?{rings:o.circles.rings_km,age:o.circles.max_age_min??60}:undefined;
+  fillForm({callFull:o.callsign+(o.ssid?'-'+o.ssid:''),cmt:o.comment,sym:o.symbol,pwr:o.power,freq:o.frequency_hz,mod:o.modulation,flags:o.flags,tz:z,cint:ci,circ:cc,units:o.units==='imperial'?1:(o.units==='metric'?0:undefined),auth:true});
+  msg('Profile loaded. Check the fields and click “Save to T-Echo”.','ok');
+}
+function loadCalFile(text){
+  let rows=[],flags=null,tau=null;const t=text.trim();
+  if(t.startsWith('{')){const o=JSON.parse(t);
+    if(o.format==='t-echo-calibration'){rows=o.rows;flags=o.flags;tau=o.tau_min;}
+    else if(o.format==='t-echo-kalibracja'){rows=o.wiersze;flags=o.flagi;tau=o.nagrzewanie_min;} // older files
+    else throw new Error('this is not a calibration file');
+    rows=(rows||[]).map(r=>({t:r.t,dT:r.dT,dH:r.dH??null,dP:r.dP??null}));}
+  else for(const line of t.split(/\r?\n/)){const sep=line.includes(';')?';':line.includes('\t')?'\t':',';const c=line.split(sep).map(num);if(fin(c[0])&&fin(c[1]))rows.push({t:c[0],dT:c[1],dH:fin(c[2])?c[2]:null,dP:fin(c[3])?c[3]:null});}
+  if(!rows.length) throw new Error('no rows found');
+  const prev={rows:CAL.rows.slice(),flags:calFlags(),tau:$('#cTau').value};CAL.rows=rows;if(flags!=null)setCalOptions(flags,tau);
+  sortRows();saveDraft();renderTable();msg(`Loaded ${rowsTxt(rows.length)} from the file.`,'ok',()=>{CAL.rows=prev.rows;setCalOptions(prev.flags,prev.tau);saveDraft();renderTable();});
+}
+let fileMode='';
+$('#fileIn').addEventListener('change',async e=>{const f=e.target.files[0];e.target.value='';if(!f)return;try{const t=await f.text();if(fileMode==='prof')loadProfile(JSON.parse(t));else loadCalFile(t);}catch(err){msg('Could not load the file: '+err.message,'err');}});
+
+/* ---------- tabs and events ---------- */
+let curTab='ust';
+function showTab(t){curTab=t;for(const b of $$('.tabs button'))b.setAttribute('aria-selected',String(b.dataset.tab===t));
+  for(const x of ['ust','msg','kal','fw','pom'])$('#tab-'+x).hidden=x!==t;$('#barUst').hidden=t!=='ust';$('#barKal').hidden=t!=='kal';
+  if(t==='kal'){renderTable();renderLive();liveStart();}else liveStop();
+  if(t==='msg'){renderMsgs();msgStart();}else msgStop();
+  if(t==='fw'){renderFw();if(!FW.checked)checkRelease();}}
+$$('.tabs button').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
+$('#btnConn').addEventListener('click',()=>{if(connected())S.device.gatt.disconnect();else connect();});
+$('#btnRead').addEventListener('click',()=>{progStart('Reading settings',READ_STEPS+1,SLOW_HINT);
+  gq(()=>readAll(true)).then(()=>{msg('Settings read from the T-Echo.','ok');progEnd(true,'Settings read.');}).catch(e=>{msg('Read error: '+e.message+authTip(e),'err');progEnd(false,'Reading failed: '+e.message);});});
+$('#btnSave').addEventListener('click',saveSettings);
+$('#btnProfSave').addEventListener('click',()=>{const o=profileObj();download(`t-echo-profile-${o.callsign||'no-callsign'}.json`,JSON.stringify(o,null,1),'application/json');});
+$('#btnProfLoad').addEventListener('click',()=>{fileMode='prof';$('#fileIn').click();});
+$('#btnCalRead').addEventListener('click',readCal);
+$('#btnCalSave').addEventListener('click',saveCal);
+$('#btnCalExp').addEventListener('click',()=>{const r=calForWrite();if(r.err){msg(r.err,'err');return;}
+  download('t-echo-calibration.json',JSON.stringify({format:'t-echo-calibration',version:1,flags:calFlags(),tau_min:r.tau||20,rows:r.rows},null,1),'application/json');});
+$('#btnCalImp').addEventListener('click',()=>{fileMode='cal';$('#fileIn').click();});
+$('#btnAddPt').addEventListener('click',addPoint);
+$('#btnRawFill').addEventListener('click',()=>{$('#rawT').dataset.auto='1';const a=avg2min();if(!a){msg('No readouts from the last 2 minutes.','warn');return;}renderLive();});
+$$('#rawT,#rawH,#rawP').forEach(el=>el.addEventListener('input',()=>{$('#rawT').dataset.auto='0';}));
+$('#btnAddRow').addEventListener('click',()=>{CAL.rows.push({t:null,dT:null,dH:null,dP:null});saveDraft();renderTable();const ins=$$('#calTab input[data-k=t]');ins[ins.length-1].focus();});
+$('#btnClear').addEventListener('click',()=>{const prev=CAL.rows.slice();CAL.rows=[];saveDraft();renderTable();msg('Table cleared.','',()=>{CAL.rows=prev;saveDraft();renderTable();});});
+$('#cEn').addEventListener('change',()=>{saveDraft();renderLive();});
+$('#cDew').addEventListener('change',()=>{recalcDew();saveDraft();renderTable();renderLive();});
+$('#cHeat').addEventListener('change',()=>{renderCalCaps();saveDraft();renderLive();});
+$('#cTau').addEventListener('input',()=>{renderCalCaps();saveDraft();});
+$('#tab-ust').addEventListener('input',onFormInput);$('#tab-ust').addEventListener('change',onFormInput);
+$('#call').addEventListener('input',e=>{const el=e.target,p=el.selectionStart;el.value=el.value.toUpperCase().replace(/[^A-Z0-9]/g,'');el.setSelectionRange(p,p);});
+$('#presets').addEventListener('change',e=>{if(e.target.name==='preset'&&e.target.value!=='own')applyPreset(e.target.value);});
+$('#msgTo').addEventListener('input',e=>{const el=e.target,p=el.selectionStart;el.value=el.value.toUpperCase().replace(/[^A-Z0-9-]/g,'');el.setSelectionRange(p,p);updateButtons();});
+$('#msgText').addEventListener('input',()=>{$('#msgCount').textContent=`${cleanMsg($('#msgText').value).length}/67`;updateButtons();});
+$('#msgText').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('#btnMsgSend').disabled)sendMsg();});
+$('#btnMsgSend').addEventListener('click',sendMsg);
+$('#msgRx').addEventListener('change',e=>setRx(e.target.checked));
+$('#btnFwCheck').addEventListener('click',checkRelease);
+$('#btnBoot').addEventListener('click',restartBootloader);
+$('#demoLink').addEventListener('click',e=>{e.preventDefault();location.hash='demo';location.reload();});
+
+/* ---------- start ---------- */
+const draft=store.get('techo-calibration-v1')||store.get('techo-kalibracja-v1');
+if(draft&&Array.isArray(draft.rows)&&!SELFTEST){CAL.rows=draft.rows;setCalOptions(draft.flags,draft.tau);}
+if(DEMO) installMock();
+fillForm({callFull:'',cmt:'',sym:'/.',pwr:DEF.pwr,flags:DEF.flags,freq:DEF.freq,mod:DEF.mod,tz:{off:0,rule:0},cint:0,circ:{rings:[25],age:60},auth:true});S.dev=null;markChanged();
+if(!navigator.bluetooth){$('#noBtText').hidden=false;$('#noBtText').textContent='This browser does not support Bluetooth on web pages. Open the file in Chrome or Edge (Windows, Android). On iPhone use the Bluefy browser.';}
+else if(navigator.bluetooth.getAvailability&&!DEMO)navigator.bluetooth.getAvailability().then(a=>{if(!a){$('#noBtText').hidden=false;$('#noBtText').textContent='Bluetooth is turned off or not available on this device.';}});
+if(DEMO){$('#noBtText').hidden=false;$('#noBtText').textContent='Demo mode: a simulated T-Echo, nothing reaches a real device. Remove #demo from the address to go back.';}
+renderCalCaps();renderTable();renderLive();
+if(SELFTEST) selfTest();
+
+/* ---------- demo mode: simulated T-Echo following the firmware logic ---------- */
+function installMock(){
+  const enc=s=>new TextEncoder().encode(s), M={flash:new Map(),call:'N0CALL-7',cmt:'demo',sym:'/>',rd:new Uint8Array([0]),last:0,notif:false,t0:performance.now(),writes:0,fixedLevel:null};
+  window.__mock=M;M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;M.msgs=[];M.boot=false;M.version='v1.2-sp9tkn-261201-1200';M.changes=0;M.rx=false;M.seq=0;
+  const LMIN={1:3,2:2,3:0,4:1,5:4,6:2,7:4,8:4,9:4,10:4,11:1,12:12,13:1},LMAX={1:12,2:2,3:64,4:1,5:4,6:2,7:4,8:4,9:132,10:4,11:1,12:12,13:1};
+  const put=(id,b)=>{const now=performance.now();if(now-M.last<25)return false;M.last=now;M.writes++;const o=new Uint8Array(Math.ceil(b.length/4)*4).fill(0xA5);o.set(b);M.flash.set(id,o);return true;};
+  put(1,enc('N0CALL-7\0'));M.last=0;put(3,enc('demo\0'));M.last=0;put(2,enc('/>'));M.last=0;
+  const rdL=[];
+  const notify=(id,ok,data)=>{const b=new Uint8Array(1+(data?data.length:0));b[0]=(ok?0:0x80)|(id&0x7f);if(data)b.set(data,1);M.rd=b;
+    if(M.notif)setTimeout(()=>rdL.forEach(f=>f({target:{value:new DataView(b.slice().buffer)}})),4);};
+  const live=()=>{const s=(performance.now()-M.t0)/1000,raw=[24.6+0.15*Math.sin(s/40),38.5+Math.sin(s/55),987.3+0.05*Math.sin(s/30)];
+    const c=M.flash.get(9),d=c?decodeCal(c):null,tau=(d&&d.tau)||20,lvl=M.fixedLevel!=null?M.fixedLevel:1-Math.exp(-s/(tau*60));
+    const cor=d?calApply(d.rows,d.flags,...raw,lvl):raw;
+    const b=new Uint8Array(32),dv=new DataView(b.buffer);b[0]=1|2|(d&&d.flags&1&&d.rows.length?4:0)|8|16;b[1]=M.caps;dv.setUint16(2,Math.round(lvl*10000),true);
+    [...raw,...cor].forEach((v,i)=>dv.setFloat32(4+4*i,v,true));dv.setUint32(28,Math.round(s*1000)%15000,true);return b;};
+  const valid=(id,d)=>{if(id===7){const f=u32(d);return f>=150e6&&f<=960e6;}if(id===8)return d[0]>=5&&d[0]<=12&&[0,8,1,9,2,10,3,4,5,6].includes(d[1])&&d[2]>=1&&d[2]<=4&&d[3]<=1;if(id===9)return checkCalBytes(d);
+    if(id===10){const z=decTz(d);return d.length===4&&z.off>=-720&&z.off<=840&&z.rule<=1;}if(id===11)return d.length===1&&d[0]<=100;
+    if(id===12){if(d.length!==12||d[0]<1||d[0]>4)return false;const dv=new DataView(d.buffer,d.byteOffset,12);let prev=0;for(let i=0;i<4;i++){const r=dv.getUint16(4+2*i,true);if(i<d[0]){if(r<1||r>10000||r<=prev)return false;prev=r;}else if(r)return false;}return true;}
+    if(id===13)return d.length===1&&d[0]<=1;
+    return true;};
+  const msgSummary=()=>{const b=new Uint8Array(8),dv=new DataView(b.buffer);b[0]=M.msgs.length;b[1]=M.msgs.filter(m=>m.dir===1&&m.state===1).length;dv.setUint32(2,M.changes,true);b[6]=(M.rx?1:0)|4;return b;};
+  const msgEnc=i=>{const m=M.msgs[i];if(!m)return null;const e=new TextEncoder(),parts=[m.peer,m.msgno,m.text].map(x=>e.encode(x+'\0')),len=14+parts.reduce((a,x)=>a+x.length,0),b=new Uint8Array(len),dv=new DataView(b.buffer);
+    b[0]=M.msgs.length;b[1]=i;dv.setUint32(2,m.seq,true);b[6]=m.dir;b[7]=m.state;b[8]=m.tries;b[9]=1;dv.setUint32(10,m.time,true);let p=14;for(const x of parts){b.set(x,p);p+=x.length;}return b;};
+  M.inject=(from,text)=>{M.msgs.unshift({seq:++M.seq,dir:0,state:0,tries:0,time:Math.floor(Date.now()/1000),peer:from,msgno:'7',text});M.changes++;};
+  const msgSend=d=>{const z=d.indexOf(0);if(z<1||z>9)return [false,1];const to=dec(d.slice(0,z)),text=dec(d.slice(z+1));
+    if(!/^[A-Z0-9-]{1,9}$/.test(to))return [false,1];if(!text||text.length>67||/[|~{]/.test(text))return [false,2];if(M.msgs.filter(m=>m.dir===1&&m.state===1).length>=4)return [false,4];
+    const m={seq:++M.seq,dir:1,state:1,tries:0,time:Math.floor(Date.now()/1000),peer:to,msgno:String(40+M.seq),text};M.msgs.unshift(m);M.changes++;if(!M.rx){M.rx=true;M.hold=true;}
+    setTimeout(()=>{m.tries=1;M.changes++;},300);setTimeout(()=>{m.state=2;M.changes++;if(M.hold){M.rx=false;M.hold=false;}},1500);
+    const r=new Uint8Array(4);new DataView(r.buffer).setUint32(0,m.seq,true);return [true,r];};
+  const onSel=d=>{const id=d[0]&0x7f;
+    if(d.length===1){if(id===0x20)return notify(id,true,live());if(id===0x21)return notify(id,true,msgSummary());if(id===0x23)return notify(id,true,new Uint8Array([M.rx?1:0]));if(id===0x24)return notify(id,true,enc(M.version));const v=M.flash.get(id);return notify(id,!!v,v||null);}
+    if(id===0x21){const e=msgEnc(d[1]);return notify(id,!!e,e);}
+    if(id===0x22){const [okS,r]=msgSend(d.slice(1));return notify(id,okS,okS?r:new Uint8Array([r]));}
+    if(id===0x23){M.rx=!!d[1];M.hold=false;return notify(id,true,new Uint8Array([M.rx?1:0]));}
+    if(id===0x25){if(d[1]!==0x57)return notify(id,false,null);M.boot=true;return notify(id,true,new Uint8Array([0x57]));}
+    let data=d.slice(1);if(id===1||id===3){const z=data.indexOf(0);data=z>=0?data.slice(0,z+1):Uint8Array.from([...data,0]);}
+    if(!(id>=1&&id<=13)||!valid(id,data)||data.length<LMIN[id]||data.length>LMAX[id]||!put(id,data)){const v=M.flash.get(id);return notify(id,false,v||null);}
+    notify(id,true,data);};
+  const mk=(u,o)=>Object.assign({uuid:u,async readValue(){await sleep(15);return new DataView(o.get().slice().buffer);},async writeValueWithResponse(b){await sleep(15);o.set(u8(b instanceof ArrayBuffer?new Uint8Array(b):b).slice());},
+    async startNotifications(){M.notif=true;return this;},addEventListener(t,f){if(o.l)o.l.push(f);}},{});
+  const chars={
+    [CH.call]:mk(CH.call,{get:()=>enc(M.call),set:b=>{M.call=dec(b);put(1,enc(M.call+'\0'));}}),
+    [CH.cmt]:mk(CH.cmt,{get:()=>enc(M.cmt),set:b=>{M.cmt=dec(b);put(3,enc(M.cmt+'\0'));}}),
+    [CH.sym]:mk(CH.sym,{get:()=>enc(M.sym),set:b=>{M.sym=String.fromCharCode(b[0],b[1]);put(6,b.slice(0,2));setTimeout(()=>put(2,b.slice(0,2)),40);}}),
+    [CH.sel]:mk(CH.sel,{get:()=>new Uint8Array(0),set:onSel}),
+    [CH.rd]:mk(CH.rd,{get:()=>M.rd,set:()=>{},l:rdL}),
+  };
+  const dl=[],device={name:'T-Echo N0CALL-7',addEventListener(t,f){dl.push(f);},
+    gatt:{connected:false,async connect(){await sleep(60);device.gatt.connected=true;return device.gatt;},disconnect(){device.gatt.connected=false;dl.forEach(f=>f({}));},
+      async getPrimaryService(){return {async getCharacteristic(u){return chars[u];}};}}};
+  Object.defineProperty(navigator,'bluetooth',{configurable:true,value:{async requestDevice(){await sleep(100);return device;},async getAvailability(){return true;}}});
+}
+
+/* ---------- self-test of the demo mode (#demo-test) ---------- */
+async function selfTest(){
+  const out=[];let fails=0;const ok=(c,m)=>{out.push((c?'OK    ':'FAIL  ')+m);if(!c)fails++;};
+  const setv=(s,v)=>{$(s).value=v;};
+  try{
+    await connect();const M=window.__mock;
+    ok(connected(),'connected to the simulated T-Echo');
+    ok(PR.trail.includes('Reading the frequency')&&PR.trail.includes('Reading the calibration table')&&$('#prog').classList.contains('ok')&&/all settings read/.test($('#progTxt').textContent)&&!$('#btnConn').disabled,'progress bar while connecting: '+$('#progTxt').textContent);
+    ok($('#call').value==='N0CALL'&&$('#ssid').value==='7','callsign and SSID read');
+    ok($('#freq').value==='433.775'&&$('#sf').value==='12'&&$('input[name=preset]:checked').value==='eu','default radio = Europe preset');
+    ok($('#pwr').value==='4'&&$('#fCnt').checked&&$('#fAlt').checked&&!$('#fCompress').checked,'default power and flags');
+    ok(S.caps===255&&$('#tz').value==='0,0'&&!$('#tz').disabled&&!$('#fGnss').disabled&&!$('#fGnss').checked,'firmware reports all features; UTC by default');
+    ok($('#cint').value==='0'&&!$('#cint').disabled,'comment interval automatic by default');
+    const at=(t,z)=>{const r=tzAt(z,t);return r.hm+' '+r.label;},CE={off:60,rule:1};
+    ok(at(1774745999,CE)==='01:59 CET'&&at(1774746000,CE)==='03:00 CEST','start of summer time, 29 Mar 2026');
+    ok(at(1792889999,CE)==='02:59 CEST'&&at(1792890000,CE)==='02:00 CET','end of summer time, 25 Oct 2026');
+    ok(at(1792890000,{off:330,rule:0})==='06:30 UTC+5:30'&&at(1792890000,{off:-210,rule:0})==='21:30 UTC-3:30','offsets with minutes');
+    ok(parseOff('+5:30')===330&&parseOff('-3,5')===-210&&parseOff('-3.5')===-210&&parseOff('UTC+2')===120&&parseOff('2')===120&&isNaN(parseOff('15'))&&isNaN(parseOff('+1:75')),'offset parsing');
+    ok(rowsTxt(1)==='1 row'&&rowsTxt(3)==='3 rows'&&ordinal(2)==='2nd'&&ordinal(11)==='11th'&&ordinal(23)==='23rd'&&ordinal(101)==='101st','plurals and ordinals');
+    ok(cleanCmt('Zażółć gęślą jaźń')==='Zazolc gesla jazn'&&cleanCmt('Café Ümlaut')==='Cafe Umlaut','accents removed from the comment');
+    setv('#call','N0CALL');setv('#ssid','9');setv('#cmt','Zażółć gęślą jaźń');
+    $('input[name=preset][value=pl]').checked=true;applyPreset('pl');
+    setv('#pwr','1');$('#fVbat').checked=true;setv('#digi','3');setv('#sym','/b');$('#fGnss').checked=true;setv('#tz','60,1');setv('#cint','1');onFormInput();
+    ok($$('.chg').length>=9,'changed fields are highlighted ('+$$('.chg').length+')');
+    ok(/CET|CEST/.test($('#tzHint').textContent),'time zone hint: '+$('#tzHint').textContent);
+    ok(/0\.43 s/.test($('#radioHint').textContent),'SF9 packet time: '+$('#radioHint').textContent);
+    ok(/every position frame/.test($('#cintHint').textContent)&&/0\.54 s instead of 0\.43 s/.test($('#cintHint').textContent),'comment hint with airtime: '+$('#cintHint').textContent);
+    ok(await saveSettings(),'settings saved: '+$('#msg').textContent);
+    ok(PR.trail.includes('Saving: frequency')&&PR.trail.includes('Checking what the T-Echo stored')&&/Saved and verified/.test($('#progTxt').textContent),'progress bar while saving: '+$('#progTxt').textContent);
+    ok(dec(M.flash.get(1))==='N0CALL-9','flash: callsign N0CALL-9');
+    ok(dec(M.flash.get(3))==='Zazolc gesla jazn','flash: comment without accents');
+    const sy=M.flash.get(2);ok(String.fromCharCode(sy[0],sy[1])==='/b','flash: symbol /b');
+    ok(u32(M.flash.get(7))===434855000,'flash: frequency 434.855 MHz');
+    ok(eqArr([...M.flash.get(8)],[9,4,3,0]),'flash: SF9, 125 kHz, CR 4/7, LDRO off');
+    ok(M.flash.get(4)[0]===1,'flash: power +20 dBm');
+    const fl=u32(M.flash.get(5));ok(fl===(4|8|16|256|512|1024),'flash: flags 0x'+fl.toString(16)+' (with Keep GNSS powered)');
+    ok(eqArr([...M.flash.get(10)],[60,0,1,0]),'flash: time zone CET/CEST');
+    ok(M.flash.get(11)[0]===1,'flash: comment in every frame');
+    ok($$('.chg').length===0,'no changed fields after saving');
+    const w=M.writes;ok(await saveSettings()&&M.writes===w,'a second save without changes sends nothing');
+    setv('#tz','own');setv('#tzOff','+5:30');$('#tzDst').checked=false;onFormInput();
+    ok(!$('#tzOwnWrap').hidden&&$('#tz').closest('.f').classList.contains('chg'),'other time zone: offset field visible');
+    ok(await saveSettings()&&eqArr([...M.flash.get(10)],[0x4A,0x01,0,0])&&u32(M.flash.get(5))===fl,'flash: time zone UTC+5:30, flags unchanged');
+    ok(/no reset/.test($('#msg').textContent)&&!/Press reset/.test($('#msg').textContent),'the time zone alone needs no reset: '+$('#msg').textContent);
+    setv('#tzOff','+15');onFormInput();ok(validateForm(formState()).some(x=>/Time zone/.test(x)),'offset +15 h rejected');
+    const wb=M.writes;ok(!(await saveSettings())&&M.writes===wb,'invalid time zone: nothing sent');
+    setv('#tz','60,1');onFormInput();ok(await saveSettings()&&eqArr([...M.flash.get(10)],[60,0,1,0]),'back to CET/CEST');
+    setv('#cint','5');onFormInput();ok(await saveSettings()&&M.flash.get(11)[0]===5&&/no reset/.test($('#msg').textContent),'comment in every 5th frame, no reset');
+    M.flash.set(11,new Uint8Array([3,0xA5,0xA5,0xA5]));await gq(()=>readAll());
+    ok($('#cint').value==='3'&&/3rd/.test($('#cint').selectedOptions[0].textContent),'custom value from the T-Echo shown: '+$('#cint').selectedOptions[0].textContent);
+    M.caps=0;await gq(()=>readAll());
+    ok($('#tz').disabled&&$('#fGnss').disabled&&$('#cint').disabled&&/no time zone/.test($('#tzHint').textContent),'old firmware: time zone, GNSS and comment interval disabled');
+    ok(validateForm(formState()).length===0&&$('#cHeat').disabled&&$('#ring1').disabled,'old firmware: form still valid, heating model and circles disabled');
+    M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;await gq(()=>readAll());ok(!$('#tz').disabled&&$('#tz').value==='60,1'&&!$('#cHeat').disabled,'new firmware: time zone from the T-Echo');
+    // units
+    ok($('#units').value==='0'&&!$('#units').disabled,'units: metric by default');
+    setv('#units','1');onFormInput();ok(await saveSettings()&&M.flash.get(13)[0]===1&&/no reset/.test($('#msg').textContent),'units imperial stored, no reset');
+    setv('#units','0');onFormInput();ok(await saveSettings()&&M.flash.get(13)[0]===0,'back to metric');
+    // firmware tab
+    showTab('fw');await sleep(300);
+    ok(/v1\.2-sp9tkn-261201-1200/.test($('#fwDevice').textContent),'firmware version from the T-Echo: '+$('#fwDevice').textContent);
+    ok(/update is available/.test($('#fwRelease').textContent)&&$$('#fwDownloads a').length===2,'latest release and downloads: '+$('#fwRelease').textContent);
+    ok(!(await restartBootloader())&&!M.boot&&/again/.test($('#btnBoot').textContent),'bootloader: first click only arms');
+    ok(await restartBootloader()&&M.boot,'bootloader: second click restarts');
+    showTab('ust');
+    // circles screen
+    ok($('#ring1').value==='25'&&$('#ring2').value===''&&$('#circAge').value==='60'&&!$('#ring1').disabled,'circles: 25 km and 60 min by default');
+    setv('#ring1','10');setv('#ring2','25');setv('#ring3','50');setv('#circAge','30');onFormInput();
+    ok(await saveSettings()&&eqArr([...M.flash.get(12)],[3,0,30,0,100,0,250,0,244,1,0,0])&&/no reset/.test($('#msg').textContent),'flash: rings 10/25/50 km, 30 min, no reset');
+    setv('#ring3','20');onFormInput();ok(validateForm(formState()).some(x=>/larger/.test(x))&&$('#ring1').classList.contains('bad'),'rings must grow');
+    setv('#ring3','50');onFormInput();ok(validateForm(formState()).length===0,'valid again');
+    ok(PR.trail.includes('Reading the circles screen'),'circles read during the settings read');
+    // messages
+    showTab('msg');await sleep(600);
+    ok(/No messages yet/.test($('#msgList').textContent)&&/receiver off/.test($('#msgState').textContent),'messages: empty list, receiver off');
+    ok(cleanMsg('Zażółć | test {1}~')==='Zazolc  test 1}','message text cleaned: '+cleanMsg('Zażółć | test {1}~'));
+    setv('#msgTo','N0CALL-9');setv('#msgText','Zażółć gęślą, test 73');updateButtons();ok(!$('#btnMsgSend').disabled,'send button enabled');
+    ok(await sendMsg(),'message handed over: '+$('#msg').textContent);
+    ok(M.msgs.length===1&&M.msgs[0].peer==='N0CALL-9'&&M.msgs[0].text==='Zazolc gesla, test 73'&&M.rx,'T-Echo got the message and switched the receiver on');
+    ok(/waiting for the confirmation/.test($('#msgList').textContent),'waiting shown: '+$('#msgList').textContent);
+    await sleep(1700);await gq(()=>msgPoll(false));
+    ok(/delivered/.test($('#msgList').textContent)&&!M.rx,'confirmation shown, receiver off again');
+    M.inject('N0CALL-10','Hello T-Echo, 73');await gq(()=>msgPoll(false));
+    ok($$('#msgList .mi').length===2&&/from N0CALL-10/.test($('#msgList').textContent)&&$$('#msgList .mi')[1].textContent.includes('Hello T-Echo'),'incoming message shown at the bottom');
+    $('#msgRx').checked=true;await setRx(true);ok(M.rx&&/receiver on/.test($('#msgState').textContent),'receiver switched on from the page');
+    await setRx(false);ok(!M.rx,'and off');
+    setv('#msgTo','');ok(!(await sendMsg())&&/To:/.test($('#msg').textContent),'empty addressee rejected');
+    setv('#msgTo','N0CALL-9');setv('#msgText','a|b{c');ok(await sendMsg()&&M.msgs[0].text==='abc','forbidden characters removed before sending');
+    for(let i=0;i<3;i++){setv('#msgText','x'+i);await sendMsg();}
+    setv('#msgText','too many');ok(!(await sendMsg())&&/4 messages/.test($('#msg').textContent),'5th waiting message refused: '+$('#msg').textContent);
+    showTab('kal');await sleep(400);
+    ok(S.calOK&&!!S.live&&S.live.present,'live readout works');
+    ok(S.live.age<15000&&/from \d+ s ago/.test($('#liveInfo').textContent)&&!/from \d{4,} s ago/.test($('#liveInfo').textContent),'readout age sensible: '+S.live.age+' ms');
+    ok(S.live.level!=null&&/warm-up \d+ %/.test($('#liveInfo').textContent),'warm-up level shown: '+$('#liveInfo').textContent);
+    CAL.rows=[];
+    const pt=(rt,rh,rp,t,h,p)=>{setv('#rawT',rt);setv('#rawH',rh);setv('#rawP',rp);$('#rawT').dataset.auto='0';setv('#refT',t);setv('#refH',h);setv('#refP',p);return addPoint();};
+    ok(pt('25.4','40','987.2','19.9','55','987.9'),'point 1');ok(pt('5.1','','','-0.5','',''),'point 2 (no RH and p)');ok(pt('14,0','47','988,0','8,6','','988,6'),'point 3 (decimal commas accepted)');
+    ok(CAL.rows.length===3&&CAL.rows[0].t===5.1&&CAL.rows[2].t===25.4,'rows sorted');
+    const f=filled();ok(f[0].fdH&&Math.abs(f[0].dH-f[2].dH)<1e-9,'empty RH filled with the nearest value');
+    ok(Math.abs(CAL.rows[2].dH-r2(55-rhPhys(25.4,40,19.9)))<1e-9,'RH correction via dew point: '+CAL.rows[2].dH);
+    $('#cHeat').checked=true;setv('#cTau','20');renderCalCaps();
+    ok(await saveCal(),'table saved: '+$('#msg').textContent);
+    const d=decodeCal(M.flash.get(9));ok(d&&d.rows.length===3&&d.flags===7&&d.tau===20&&d.rows[1].t===14&&d.rows[1].dT===-5.4,'flash: 3 rows, flags 7, time constant 20 min');
+    M.fixedLevel=0.5;await gq(pollLive);
+    ok(Math.abs(S.live.level-0.5)<1e-4&&/match/.test($('#liveInfo').textContent),'T-Echo and page agree at 50 % warm-up: '+$('#liveInfo').textContent);
+    {const L=S.live,kT=interpCol(d.rows,'dT',L.raw[0]),kP=interpCol(d.rows,'dP',L.raw[0]);
+      ok(Math.abs(L.cor[0]-(L.raw[0]+0.5*kT))<2e-3&&Math.abs(L.cor[2]-(L.raw[2]+kP))<2e-3,'half of the T correction, full p correction');}
+    M.fixedLevel=0;await gq(pollLive);ok(Math.abs(S.live.cor[0]-S.live.raw[0])<1e-3&&Math.abs(S.live.cor[2]-S.live.raw[2])>0.1,'GNSS cold: no T correction, p still corrected');
+    M.fixedLevel=null;
+    ok(S.live.active,'the T-Echo reports an active calibration');
+    CAL.rows.push({t:14,dT:1,dH:null,dP:null});ok(/same sensor temperature/.test(calForWrite().err||''),'duplicate temperature detected');CAL.rows.pop();
+    setv('#cTau','0');ok(/time constant/.test(calForWrite().err||''),'time constant 0 rejected');setv('#cTau','20');
+    $('#cDew').checked=false;recalcDew();ok(CAL.rows[2].dH===r2(55-40),'without dew point RH = plain difference');$('#cDew').checked=true;recalcDew();
+    await readCal();ok(CAL.rows.length===3&&$('#cHeat').checked&&$('#cTau').value==='20','table read back from the T-Echo (with heating model)');
+    loadCalFile(JSON.stringify({format:'t-echo-calibration',version:1,flags:7,tau_min:25,rows:[{t:-3.52,dT:-6.58,dH:null,dP:-4.3},{t:27.1,dT:-3.1,dH:1,dP:-4.3}]}));
+    ok(CAL.rows.length===2&&$('#cTau').value==='25'&&$('#cHeat').checked&&filled()[0].dH===1,'import: current file format');
+    loadCalFile(JSON.stringify({format:'t-echo-kalibracja',wersja:1,flagi:3,wiersze:[{t:27.1,dT:-3.1,dH:1,dP:-4.3}]}));
+    ok(CAL.rows.length===1&&!$('#cHeat').checked,'import: older file format');
+    loadProfile(profileObj());ok($('#tz').value==='60,1'&&$('#cint').value==='3','profile round trip keeps time zone and comment interval');
+  }catch(e){ok(false,'exception: '+e.message+' '+(e.stack||'').split('\n')[1]);}
+  const el=$('#selftest');el.hidden=false;el.textContent=(fails?'SELF-TEST FAILED':'SELF-TEST PASSED')+` (${out.length-fails}/${out.length})\n`+out.join('\n');
+}
+}
+</script>
+</body>
+</html>

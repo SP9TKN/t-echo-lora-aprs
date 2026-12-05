@@ -14,6 +14,7 @@
 #include "bme280.h"
 #include "settings.h"
 #include "config.h"
+#include "wall_clock.h"
 
 
 #define ENTRY_IDX_EXIT               0
@@ -68,6 +69,7 @@ enum aprs_config_adv_entry_ids_t {
 	APRS_CONFIG_ADV_ENTRY_IDX_WEATHER           = 3,
 	APRS_CONFIG_ADV_ENTRY_IDX_STARTUP           = 4,
 	APRS_CONFIG_ADV_ENTRY_IDX_DIGIPEATING       = 5,
+	APRS_CONFIG_ADV_ENTRY_IDX_COMMENT           = 6,
 
 	APRS_CONFIG_ADV_ENTRY_COUNT
 };
@@ -75,11 +77,50 @@ enum aprs_config_adv_entry_ids_t {
 enum gnss_utils_config_entry_ids_t {
 	GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE       = 1,
 	GNSS_UTILS_ENTRY_IDX_COLD_RESTART      = 2,
+	GNSS_UTILS_ENTRY_IDX_TIMEZONE          = 3,
 
 	GNSS_UTILS_ENTRY_COUNT
 };
 
 #define POWER_SELECT_ENTRY_COUNT   (LORA_PWR_NUM_ENTRIES)
+
+/* Time zones selectable in the GNSS utilities menu (any other zone can be set via BLE). */
+static const struct {
+	int16_t offset_min;
+	uint8_t dst_rule;
+} TZ_PRESETS[] = {
+	{   0, WALL_CLOCK_DST_NONE }, // UTC
+	{  60, WALL_CLOCK_DST_EU   }, // CET/CEST (Poland, automatic DST)
+	{  60, WALL_CLOCK_DST_NONE }, // UTC+1
+	{ 120, WALL_CLOCK_DST_NONE }, // UTC+2
+};
+
+#define TZ_PRESET_COUNT (sizeof(TZ_PRESETS) / sizeof(TZ_PRESETS[0]))
+
+/* Comment intervals selectable in the menu (0 = automatic, any other value can be set via BLE). */
+static const uint8_t COMMENT_EVERY_N_PRESETS[] = {1, 2, 5, 10};
+
+#define COMMENT_EVERY_N_PRESET_COUNT (sizeof(COMMENT_EVERY_N_PRESETS) / sizeof(COMMENT_EVERY_N_PRESETS[0]))
+
+static void format_comment_interval(uint8_t every_n, char *buf, size_t buf_size)
+{
+	if(every_n == 0) {
+		snprintf(buf, buf_size, "auto");
+	} else if(every_n == 1) {
+		snprintf(buf, buf_size, "every frame");
+	} else {
+		const char *suffix = "th";
+		if((every_n % 100) < 11 || (every_n % 100) > 13) {
+			switch(every_n % 10) {
+				case 1: suffix = "st"; break;
+				case 2: suffix = "nd"; break;
+				case 3: suffix = "rd"; break;
+				default: break;
+			}
+		}
+		snprintf(buf, buf_size, "every %u%s", (unsigned)every_n, suffix);
+	}
+}
 
 typedef struct menuentry_s menuentry_t;
 typedef struct menu_s menu_t;
@@ -118,7 +159,7 @@ static menuentry_t m_aprs_config_entries[APRS_CONFIG_ENTRY_COUNT];
 static menuentry_t m_aprs_config_adv_entries[APRS_CONFIG_ADV_ENTRY_COUNT];
 static menuentry_t m_symbol_select_entries[SYMBOL_SELECT_ENTRY_COUNT];
 static menuentry_t m_info_entries[INFO_ENTRY_COUNT];
-static menuentry_t m_gnss_utils_entries[INFO_ENTRY_COUNT];
+static menuentry_t m_gnss_utils_entries[GNSS_UTILS_ENTRY_COUNT];
 
 static size_t  m_selected_entry;
 static menu_t *m_active_menu;
@@ -265,6 +306,9 @@ static void menusystem_update_values(void)
 		}
 	}
 
+	entry = &(m_aprs_config_adv_menu.entries[APRS_CONFIG_ADV_ENTRY_IDX_COMMENT]);
+	format_comment_interval(aprs_get_comment_interval(), entry->value, sizeof(entry->value));
+
 	// info menu
 	entry = &(m_info_menu.entries[INFO_ENTRY_IDX_APRS_SOURCE]);
 	aprs_get_source(entry->value, sizeof(entry->value));
@@ -291,6 +335,15 @@ static void menusystem_update_values(void)
 		strncpy(entry->value, "on", sizeof(entry->value));
 	} else {
 		strncpy(entry->value, "off", sizeof(entry->value));
+	}
+
+	{
+		int16_t tz_offset_min;
+		uint8_t tz_dst_rule;
+		wall_clock_get_timezone(&tz_offset_min, &tz_dst_rule);
+
+		entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE]);
+		wall_clock_format_timezone(tz_offset_min, tz_dst_rule, entry->value, sizeof(entry->value));
 	}
 
 }
@@ -476,6 +529,26 @@ static void menu_handler_aprs_config_adv(menu_t *menu, menuentry_t *entry)
 			}
 			break;
 
+		case APRS_CONFIG_ADV_ENTRY_IDX_COMMENT:
+			{
+				// auto -> 1 -> 2 -> 5 -> 10 -> auto; a custom value continues with the next larger preset
+				uint8_t current = aprs_get_comment_interval();
+				uint8_t next = 0;
+
+				for(size_t i = 0; i < COMMENT_EVERY_N_PRESET_COUNT; i++) {
+					if(COMMENT_EVERY_N_PRESETS[i] > current) {
+						next = COMMENT_EVERY_N_PRESETS[i];
+						break;
+					}
+				}
+
+				menusystem_evt_data_t evt_data;
+				evt_data.comment_interval.every_n = next;
+				m_callback(MENUSYSTEM_EVT_COMMENT_INTERVAL_CHANGED, &evt_data);
+				menusystem_update_values();
+			}
+			break;
+
 		default:
 			m_selected_entry = 0;
 			m_callback(MENUSYSTEM_EVT_REDRAW_REQUIRED, NULL);
@@ -565,6 +638,29 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 		case GNSS_UTILS_ENTRY_IDX_COLD_RESTART:
 			m_callback(MENUSYSTEM_EVT_GNSS_COLD_REBOOT, NULL);
 			menusystem_update_values();
+			break;
+
+		case GNSS_UTILS_ENTRY_IDX_TIMEZONE:
+			{
+				int16_t offset_min;
+				uint8_t dst_rule;
+				wall_clock_get_timezone(&offset_min, &dst_rule);
+
+				// cycle through the presets; a custom zone (set via BLE) continues with the first one
+				size_t next = 0;
+				for(size_t i = 0; i < TZ_PRESET_COUNT; i++) {
+					if(TZ_PRESETS[i].offset_min == offset_min && TZ_PRESETS[i].dst_rule == dst_rule) {
+						next = (i + 1) % TZ_PRESET_COUNT;
+						break;
+					}
+				}
+
+				menusystem_evt_data_t evt_data;
+				evt_data.time_zone.offset_min = TZ_PRESETS[next].offset_min;
+				evt_data.time_zone.dst_rule = TZ_PRESETS[next].dst_rule;
+				m_callback(MENUSYSTEM_EVT_TIMEZONE_CHANGED, &evt_data);
+				menusystem_update_values();
+			}
 			break;
 	}
 }
@@ -678,6 +774,10 @@ void menusystem_init(menusystem_callback_t callback)
 	m_aprs_config_adv_menu.entries[APRS_CONFIG_ADV_ENTRY_IDX_DIGIPEATING].text = "Digipeating";
 	m_aprs_config_adv_menu.entries[APRS_CONFIG_ADV_ENTRY_IDX_DIGIPEATING].value[0] = '\0';
 
+	m_aprs_config_adv_menu.entries[APRS_CONFIG_ADV_ENTRY_IDX_COMMENT].handler = menu_handler_aprs_config_adv;
+	m_aprs_config_adv_menu.entries[APRS_CONFIG_ADV_ENTRY_IDX_COMMENT].text = "Comment";
+	m_aprs_config_adv_menu.entries[APRS_CONFIG_ADV_ENTRY_IDX_COMMENT].value[0] = '\0';
+
 	// prepare the symbol select menu
 	m_symbol_select_menu.n_entries = SYMBOL_SELECT_ENTRY_COUNT;
 	m_symbol_select_menu.entries = m_symbol_select_entries;
@@ -757,6 +857,10 @@ void menusystem_init(menusystem_callback_t callback)
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_COLD_RESTART].handler = menu_handler_gnss_utils;
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_COLD_RESTART].text = "Cold restart";
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_COLD_RESTART].value[0] = '\0';
+
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].handler = menu_handler_gnss_utils;
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].text = "Time zone";
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].value[0] = '\0';
 
 	m_active_menu = NULL;
 }

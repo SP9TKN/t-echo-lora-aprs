@@ -80,6 +80,9 @@ SRC_FILES += \
   $(PROJ_DIR)/src/lora.c \
   $(PROJ_DIR)/src/bme280_comp.c \
   $(PROJ_DIR)/src/bme280.c \
+  $(PROJ_DIR)/src/wx_calib.c \
+  $(PROJ_DIR)/src/stations.c \
+  $(PROJ_DIR)/src/messages.c \
   $(PROJ_DIR)/src/leds.c \
   $(PROJ_DIR)/src/buttons.c \
   $(PROJ_DIR)/src/aprs.c \
