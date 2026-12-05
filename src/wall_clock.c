@@ -121,6 +121,20 @@ void wall_clock_set_from_gnss(const nmea_datetime_t *datetime)
 }
 
 
+void wall_clock_set_unix(uint64_t unix_time)
+{
+	if(unix_time <= UNIX_MIN_VALID_EPOCH) {
+		return;
+	}
+
+	m_unix_time_ref = unix_time;
+	m_time_base_ref = time_base_get();
+	m_time_is_valid = true;
+
+	aprs_rx_history_fix_timestamp(unix_time);
+}
+
+
 /* Days since 1970-01-01 of a date in the proleptic Gregorian calendar
  * (algorithm by Howard Hinnant, "chrono-compatible low-level date algorithms"). */
 static int32_t days_from_civil(int32_t y, uint32_t m, uint32_t d)

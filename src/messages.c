@@ -617,6 +617,21 @@ void messages_load(const message_t *src, uint8_t page)
 }
 
 
+void messages_fix_times(uint32_t unix_now, uint32_t uptime_now)
+{
+	for(uint8_t i = 0; i < m_count; i++) {
+		message_t *m = slot(i);
+		if(!m->time_valid && m->time != MESSAGES_TIME_UNKNOWN && m->time <= uptime_now
+				&& unix_now > uptime_now - m->time) {
+			m->time = unix_now - (uptime_now - m->time);
+			m->time_valid = true;
+			m->stored = false; // the log gets the record with the real time
+			m_changes++;
+		}
+	}
+}
+
+
 void messages_load_state(uint32_t seq, uint8_t state, uint8_t tries)
 {
 	message_t *m = find_seq(seq);

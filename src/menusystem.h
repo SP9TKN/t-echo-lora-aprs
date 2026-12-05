@@ -48,6 +48,8 @@ typedef enum
 	MENUSYSTEM_EVT_TIMEZONE_CHANGED,
 	MENUSYSTEM_EVT_COMMENT_INTERVAL_CHANGED,
 	MENUSYSTEM_EVT_UNITS_CHANGED,
+	MENUSYSTEM_EVT_BLE_ENABLE,
+	MENUSYSTEM_EVT_BLE_DISABLE,
 	MENUSYSTEM_EVT_SHUTDOWN,
 } menusystem_evt_t;
 
@@ -135,5 +137,8 @@ void menusystem_render(uint8_t first_line_base);
  * @returns   Whether the menu is currently active.
  */
 bool menusystem_is_active(void);
+
+/**@brief Leave the menu at once (e.g. to show a new message). */
+void menusystem_close(void);
 
 #endif // MENUSYSTEM_H

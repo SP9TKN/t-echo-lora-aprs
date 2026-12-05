@@ -100,6 +100,11 @@ bool wall_clock_is_valid(void);
  */
 void wall_clock_set_from_gnss(const nmea_datetime_t *datetime);
 
+/**@brief Set the current time from a UNIX time (e.g. sent by the web configurator).
+ * @details Ignored for times before 1980.
+ */
+void wall_clock_set_unix(uint64_t unix_time);
+
 /**@brief Set the time zone used by @ref wall_clock_get_local().
  * @details
  * Only affects the displayed local time; all APRS timestamps stay in UTC.

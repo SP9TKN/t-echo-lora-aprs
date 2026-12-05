@@ -8,9 +8,12 @@ Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-l
 - APRS messages: messages addressed to the T-Echo are received and acknowledged, messages typed in the configurator are sent (up to 4 transmissions until acknowledged). New screen `Messages` (4 per page, the touch button pages through them, a scroll bar shows the position). The 100 newest messages are kept in a log in their own flash area and survive a reset or shutdown; messages saved by the earlier settings record are taken over once. The configurator reads only new messages and older ones on request.
 - GPS, GLONASS and BeiDou: the L76K module now uses BeiDou too (more satellites). The GNSS screen shows per system the satellites used, tracked and in view.
 - New screen `Circles`: heard stations on up to 4 distance rings (default: one ring at 25 km), own speed bottom left and heading bottom right. Refreshed every 15 s while the GNSS is on and earlier on a heading change of 15° or a speed change of 3 km/h, at most every 10 s.
-- Metric or imperial units on the display: configurator or `GNSS Utilities`→`Units`.
+- Metric or imperial units on the display: configurator or `Settings`→`Units`.
+- The menu `GNSS Utilities` is now `Settings` and also switches Bluetooth on and off (kept after a restart). Menus scroll when they have more entries than lines; `Info` shows the firmware and its build date on two lines.
+- A message received before the clock was known gets its time of reception once the clock is set; the configurator sets the clock when it connects and the T-Echo has no GNSS time yet. A new message is shown at once, also from the menu.
+- The configurator shows the calibration table stored on the T-Echo.
 - BME280 correction table indexed by the sensor temperature, with an optional heating model (corrections follow the warm-up while the GNSS is powered).
-- Time zone for the clock screen with automatic EU daylight saving time: `GNSS Utilities`→`Time zone` or the configurator.
+- Time zone for the clock screen with automatic EU daylight saving time: `Settings`→`Time zone` or the configurator.
 - Comment interval: automatic, every frame or every n-th frame (`APRS Config`→`Advanced`→`Comment`).
 - "Keep GNSS powered" is restored after shutdown and reset.
 - Firmware version readout and restart into the UF2 bootloader over Bluetooth; the display shows what to do.

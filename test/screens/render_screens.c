@@ -61,6 +61,7 @@ bool     m_tracker_active = true;
 bool     m_gnss_keep_active = false;
 char     m_passkey[6] = {'4', '2', '2', '3', '0', '5'};
 nmea_data_t m_nmea_data;
+bool     m_ble_enabled = true;
 bool     m_nmea_has_position = true;
 aprs_rx_raw_data_t m_last_undecodable_data = {"Th1s i5 pret7y b0rken!", 22, -120.0f, -10.23f, -42.0f};
 uint64_t m_last_undecodable_timestamp = 0;

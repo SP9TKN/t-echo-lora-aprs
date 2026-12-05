@@ -81,6 +81,7 @@ typedef enum {
 	APRS_FLAG_USE_DIGIPEATING   = (1 << 8), // enable digipeating (via WIDE-N or dest call)
 	APRS_FLAG_USE_WIDEN_N       = (1 << 9), // use full WIDEn-n digipeating; if not set, use destination call digipeating
 	APRS_FLAG_STARTUP_GNSS_KEEP = (1 << 10), // "Keep GNSS powered" is restored after shutdown/reset
+	APRS_FLAG_STARTUP_BLE_OFF   = (1 << 11), // Bluetooth switched off in the menu (Settings -> Bluetooth), also after a restart
 } aprs_flag_t;
 
 typedef struct {

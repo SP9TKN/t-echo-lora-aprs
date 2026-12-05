@@ -168,6 +168,12 @@ void messages_mark_saved(uint32_t seq, bool full, uint8_t page, uint8_t state, u
  * there are written again. */
 void messages_log_page_erased(uint8_t page);
 
+/**@brief The clock became valid: messages stored with "seconds since start"
+ * get their real time (and are written to the flash log again).
+ * @param unix_now    current UNIX time
+ * @param uptime_now  current seconds since start (same base as messages_on_rx()/messages_send() now_ms / 1000) */
+void messages_fix_times(uint32_t unix_now, uint32_t uptime_now);
+
 /**@brief Replay of the flash log at startup, oldest record first (after
  * messages_init()). A message with a known seq is replaced, not added. */
 void messages_load(const message_t *m, uint8_t page);

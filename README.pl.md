@@ -47,7 +47,9 @@ Nowe w tym forku:
   **Messages**: 4 wiadomości na stronę, przycisk dotykowy przewija strony, pasek z prawej pokazuje pozycję.
   T-Echo trzyma **100 najnowszych wiadomości**, także po resecie i wyłączeniu: każda wiadomość jest raz
   zapisywana w dzienniku we własnym obszarze flasha (32 kB, osobno od ustawień), stan końcowy dopisuje kilka
-  bajtów. Konfigurator pokazuje 20 najnowszych, starsze na życzenie, i czyta tylko to, co nowe.
+  bajtów. Wiadomość odebrana, zanim T-Echo znało czas, dostaje godzinę odebrania, gdy tylko zegar zostanie
+  ustawiony (GNSS albo konfigurator). Nowa wiadomość pokazuje się od razu, także przy otwartym menu. Konfigurator
+  pokazuje 20 najnowszych, starsze na życzenie, i czyta tylko to, co nowe.
 - **GPS, GLONASS i BeiDou**: moduł GNSS (Quectel L76K) używa teraz także BeiDou – więcej satelitów, szybszy
   i pewniejszy fix. Ekran GNSS pokazuje dla każdego systemu satelity użyte, śledzone i widoczne.
 - **Ekran Circles**: Twoja pozycja w środku, północ u góry, do 4 okręgów odległości (domyślnie jeden, 25 km,
@@ -56,17 +58,22 @@ Nowe w tym forku:
   prawej kierunek jako strzałka i w stopniach (powyżej prędkości marszu). Odświeżanie co 15 s przy włączonym
   GNSS, wcześniej tylko przy zmianie kierunku o 15° albo prędkości o 3 km/h, najczęściej co 10 s: każde
   odświeżenie e-papieru kosztuje energię.
-- **Jednostki metryczne lub imperialne** (konfigurator albo menu *GNSS Utilities → Units*): wysokość, prędkość,
+- **Jednostki metryczne lub imperialne** (konfigurator albo menu *Settings → Units*): wysokość, prędkość,
   odległości, temperatura i ciśnienie na wszystkich ekranach. Ramki APRS zostają w jednostkach ze specyfikacji.
 - **Kalibracja BME280**: tabela poprawek (do 16 punktów) według temperatury czujnika, dla temperatury,
   wilgotności i ciśnienia. Wilgotność może być przeliczana fizycznie dla poprawionej temperatury (punkt rosy).
   Opcjonalny model nagrzewania: poprawki temperatury i wilgotności działają tylko, gdy GNSS jest zasilany,
   i rosną w miarę nagrzewania T-Echo (model pierwszego rzędu ze stałą czasową do ustawienia); poprawka ciśnienia
   działa zawsze. Poprawione wartości mają `*` na ekranie pogody i trafiają do raportu pogodowego APRS.
-  Konfigurator pokazuje bieżące odczyty czujnika i pomaga dodawać punkty pomiarowe.
+  Konfigurator pokazuje tabelę zapisaną w T-Echo, bieżące odczyty czujnika i pomaga dodawać punkty pomiarowe.
 - **Strefa czasowa** zegara: UTC, CET/CEST z automatycznym czasem letnim UE albo stałe przesunięcie (menu
-  *GNSS Utilities → Time zone*); w konfiguratorze dowolne przesunięcie, z czasem letnim UE lub bez. Ramki APRS
-  zostają w UTC.
+  *Settings → Time zone*); w konfiguratorze dowolne przesunięcie, z czasem letnim UE lub bez. Ramki APRS
+  zostają w UTC. Gdy T-Echo nie ma jeszcze czasu z GNSS, bierze czas telefonu albo komputera przy połączeniu
+  konfiguratora; czas z GNSS ma pierwszeństwo.
+- **Menu *Settings*** (wcześniej *GNSS Utilities*): Keep GNSS powered, zimny restart GNSS, strefa czasowa,
+  jednostki i **Bluetooth wł./wył.** (wyłączony: T-Echo nie jest widoczne, oszczędza trochę energii i zostaje
+  wyłączone po restarcie). Menu przewija się, gdy ma więcej pozycji niż wierszy; *Info* pokazuje firmware i datę
+  kompilacji w dwóch wierszach.
 - **Co ile ramek komentarz**: automatycznie (jak dotąd), w każdej ramce albo w co n-tej
   (menu *APRS Config → Advanced → Comment*).
 - **Keep GNSS powered** jest pamiętane po wyłączeniu i resecie.
@@ -82,8 +89,8 @@ Nowe w tym forku:
 |:-:|:-:|:-:|:-:|
 | <img src="doc/screenshots/rendered/01_startup.png" width="190"><br>Ekran startowy | <img src="doc/screenshots/rendered/02_gnss_status.png" width="190"><br>Stan GNSS: GPS, GLONASS, **BeiDou** | <img src="doc/screenshots/rendered/03_tracker.png" width="190"><br>Tracker | <img src="doc/screenshots/rendered/04_rx_overview.png" width="190"><br>Odebrane ramki |
 | <img src="doc/screenshots/rendered/05_rx_detail.png" width="190"><br>Szczegóły ramki | <img src="doc/screenshots/rendered/06_clock_weather.png" width="190"><br>Zegar (czas lokalny) i poprawiona pogoda | <img src="doc/screenshots/rendered/07_circles.png" width="190"><br>**Circles** | <img src="doc/screenshots/rendered/08_messages.png" width="190"><br>**Messages** z paskiem przewijania |
-| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>PIN parowania Bluetooth | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Menu główne | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>GNSS Utilities z **Time zone** i **Units** | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
-| <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced z **Comment** | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Aktualizacja firmware'u** | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Zegar i pogoda, **imperialne** |
+| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>PIN parowania Bluetooth | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Menu główne | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>**Settings**: strefa, jednostki, Bluetooth | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
+| <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced z **Comment** | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info: firmware i kompilacja | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Aktualizacja firmware'u** | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Zegar i pogoda, **imperialne** |
 | <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperialne** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperialne** | | |
 
 Obrazki rysuje [test/screens](test/screens) kodem rysującym samego firmware'u; znaki i pozycje są zmyślone.
@@ -154,7 +161,7 @@ T-Echo ma przycisk dotykowy na górze, przycisk w lewym dolnym rogu i reset w le
   kalibracji w konfiguratorze (potrzebny kompilator C, Python 3 i Node.js).
 - Obrazki ekranów: `cd test/screens && make && mkdir -p out/raw && ./render_screens out` (potrzebny zlib).
 
-Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x0E i 0x20–0x25) jest opisany w [README.md](README.md)
+Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x0E i 0x20–0x26) jest opisany w [README.md](README.md)
 i [src/settings.h](src/settings.h).
 
 ## Sprzęt i zastrzeżenie

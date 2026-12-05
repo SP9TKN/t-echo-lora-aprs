@@ -193,6 +193,7 @@ bool m_lora_tx_busy = false;
 bool m_lora_rx_active = false;
 bool m_tracker_active = false;
 bool m_gnss_keep_active = false;
+bool m_ble_enabled = true;        // Bluetooth on/off (menu Settings -> Bluetooth), APRS_FLAG_STARTUP_BLE_OFF
 
 /* Optional built-in BME280 calibration for one specific T-Echo: if src/owner_config.h
  * exists (it is not part of the repository), it defines OWNER_DEVICEADDR0 (FICR
@@ -747,6 +748,25 @@ static void handle_virtual_setting_write(uint8_t id, const uint8_t *data, size_t
 				cb_menusystem(MENUSYSTEM_EVT_RX_DISABLE, NULL);
 			}
 			notify_receiver_state();
+			break;
+
+		case SETTINGS_VIRTUAL_ID_SET_TIME:
+			if(len >= 4) {
+				uint8_t taken = 0;
+				if(!wall_clock_is_valid()) {
+					uint32_t t = (uint32_t)data[0] | ((uint32_t)data[1] << 8)
+						| ((uint32_t)data[2] << 16) | ((uint32_t)data[3] << 24);
+					wall_clock_set_unix(t);
+					if(wall_clock_is_valid()) {
+						messages_fix_times(t, (uint32_t)(time_base_get() / 1000));
+						m_epaper_update_requested = true;
+						taken = 1;
+					}
+				}
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, true, &taken, 1);
+			} else {
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, false, NULL, 0);
+			}
 			break;
 
 		case SETTINGS_VIRTUAL_ID_BOOTLOADER:
@@ -1480,6 +1500,9 @@ static void cb_gps(gps_evt_t evt, const nmea_data_t *data)
 
 			if(data->datetime_valid) {
 				wall_clock_set_from_gnss(&data->datetime);
+				if(wall_clock_is_valid()) {
+					messages_fix_times((uint32_t)wall_clock_get_unix(), (uint32_t)(time_base_get() / 1000));
+				}
 			}
 
 			circles_redraw_check();
@@ -1534,10 +1557,12 @@ static void cb_lora(lora_evt_t evt, const lora_evt_data_t *data)
 
 			// APRS messages for us and acks of our messages
 			if(messages_on_rx(data->rx_packet_data.data, data->rx_packet_data.data_len, time_base_get())
-					&& !menusystem_is_active() && m_display_state != DISP_STATE_PASSKEY) {
-				// show a new message right away
+					&& m_display_state != DISP_STATE_PASSKEY) {
+				// show a new message right away, also from the menu
+				menusystem_close();
 				m_display_state = DISP_STATE_MESSAGES;
 				m_display_msg_page = 0;
+				m_epaper_update_requested = true;
 				switch_to_rxd = false;
 			}
 
@@ -1962,23 +1987,55 @@ static void cb_settings(settings_evt_t evt, settings_id_t id)
 }
 
 
-/**@brief Store the "Keep GNSS powered" state in the APRS flags, so it is
- * restored after shutdown and reset (see apply_startup_settings()).
+/**@brief Set or clear a state flag in the APRS flags and store them, so the
+ * state is restored after shutdown and reset (see apply_startup_settings()).
  */
-static void persist_gnss_keep_active(bool keep)
+static void persist_state_flag(uint32_t flag, bool set)
 {
 	uint32_t flags = aprs_get_config_flags();
-	uint32_t new_flags = keep
-		? (flags | APRS_FLAG_STARTUP_GNSS_KEEP)
-		: (flags & ~(uint32_t)APRS_FLAG_STARTUP_GNSS_KEEP);
+	uint32_t new_flags = set ? (flags | flag) : (flags & ~flag);
 
 	if(new_flags != flags) {
 		aprs_set_config_flags(new_flags);
 
 		ret_code_t err_code = settings_write(SETTINGS_ID_APRS_FLAGS, (uint8_t*)&new_flags, sizeof(new_flags));
 		if(err_code != NRF_SUCCESS) {
-			NRF_LOG_WARNING("Could not store GNSS keep flag: 0x%08x", err_code);
+			NRF_LOG_WARNING("Could not store the APRS flags: 0x%08x", err_code);
 		}
+	}
+}
+
+
+static void persist_gnss_keep_active(bool keep)
+{
+	persist_state_flag(APRS_FLAG_STARTUP_GNSS_KEEP, keep);
+}
+
+
+/**@brief Bluetooth on or off. Off: the connection is closed and the T-Echo does
+ * not advertise any more (it cannot be found and saves some energy).
+ */
+static void ble_set_enabled(bool on)
+{
+	m_ble_enabled = on;
+
+	// no automatic advertising after a disconnect while Bluetooth is off
+	m_advertising.adv_modes_config.ble_adv_on_disconnect_disabled = !on;
+
+	if(on) {
+		if(m_conn_handle == BLE_CONN_HANDLE_INVALID) {
+			ret_code_t err_code = ble_advertising_start(&m_advertising, BLE_ADV_MODE_FAST);
+			if(err_code != NRF_SUCCESS && err_code != NRF_ERROR_INVALID_STATE) {
+				NRF_LOG_WARNING("advertising not started: 0x%08x", err_code);
+			}
+		}
+	} else {
+		if(m_conn_handle != BLE_CONN_HANDLE_INVALID) {
+			(void)sd_ble_gap_disconnect(m_conn_handle, BLE_HCI_REMOTE_USER_TERMINATED_CONNECTION);
+		}
+		(void)sd_ble_gap_adv_stop(m_advertising.adv_handle);
+		periph_pwr_stop_activity(PERIPH_PWR_FLAG_LEDS);
+		(void)bsp_indication_set(BSP_INDICATE_IDLE);
 	}
 }
 
@@ -2045,6 +2102,16 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 					NRF_LOG_WARNING("Could not store time zone: 0x%08x", err_code);
 				}
 			}
+			break;
+
+		case MENUSYSTEM_EVT_BLE_ENABLE:
+			ble_set_enabled(true);
+			persist_state_flag(APRS_FLAG_STARTUP_BLE_OFF, false);
+			break;
+
+		case MENUSYSTEM_EVT_BLE_DISABLE:
+			ble_set_enabled(false);
+			persist_state_flag(APRS_FLAG_STARTUP_BLE_OFF, true);
 			break;
 
 		case MENUSYSTEM_EVT_UNITS_CHANGED:
@@ -2354,6 +2421,10 @@ static void advertising_start(bool erase_bonds)
 		delete_bonds();
 		// Advertising is started by PM_EVT_PEERS_DELETED_SUCEEDED event
 	}
+	else if (!m_ble_enabled)
+	{
+		// Bluetooth is switched off in the menu: no advertising
+	}
 	else
 	{
 		ret_code_t err_code = ble_advertising_start(&m_advertising, BLE_ADV_MODE_FAST);
@@ -2397,6 +2468,12 @@ static void apply_startup_settings(void)
 	// so this does not write to flash again.
 	if(aprs_flags & APRS_FLAG_STARTUP_GNSS_KEEP) {
 		cb_menusystem(MENUSYSTEM_EVT_GNSS_WARMUP_ENABLE, NULL);
+	}
+
+	// Bluetooth switched off in the menu stays off (advertising is not started)
+	if(aprs_flags & APRS_FLAG_STARTUP_BLE_OFF) {
+		m_ble_enabled = false;
+		m_advertising.adv_modes_config.ble_adv_on_disconnect_disabled = true;
 	}
 }
 

@@ -44,11 +44,12 @@ enum symbol_select_entry_ids_t {
 
 enum info_entry_ids_t {
 	INFO_ENTRY_IDX_VERSION           = 1,
-	INFO_ENTRY_IDX_APRS_SOURCE       = 2,
-	INFO_ENTRY_IDX_APRS_DEST         = 3,
-	INFO_ENTRY_IDX_APRS_SYMBOL       = 4,
-	INFO_ENTRY_IDX_RF_FREQ           = 5,
-	INFO_ENTRY_IDX_MOD_PARAMS        = 6,
+	INFO_ENTRY_IDX_BUILD             = 2,
+	INFO_ENTRY_IDX_APRS_SOURCE       = 3,
+	INFO_ENTRY_IDX_APRS_DEST         = 4,
+	INFO_ENTRY_IDX_APRS_SYMBOL       = 5,
+	INFO_ENTRY_IDX_RF_FREQ           = 6,
+	INFO_ENTRY_IDX_MOD_PARAMS        = 7,
 
 	INFO_ENTRY_COUNT
 };
@@ -80,6 +81,7 @@ enum gnss_utils_config_entry_ids_t {
 	GNSS_UTILS_ENTRY_IDX_COLD_RESTART      = 2,
 	GNSS_UTILS_ENTRY_IDX_TIMEZONE          = 3,
 	GNSS_UTILS_ENTRY_IDX_UNITS             = 4,
+	GNSS_UTILS_ENTRY_IDX_BLUETOOTH         = 5,
 
 	GNSS_UTILS_ENTRY_COUNT
 };
@@ -171,6 +173,7 @@ static menu_t *m_active_menu;
 extern bool m_lora_rx_active;
 extern bool m_tracker_active;
 extern bool m_gnss_keep_active;
+extern bool m_ble_enabled;
 
 
 static void enter_submenu(menu_t *menu, size_t initial_index)
@@ -350,6 +353,9 @@ static void menusystem_update_values(void)
 
 	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS]);
 	strncpy(entry->value, (display_get_units() == DISPLAY_UNITS_IMPERIAL) ? "imperial" : "metric", sizeof(entry->value));
+
+	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH]);
+	strncpy(entry->value, m_ble_enabled ? "on" : "off", sizeof(entry->value));
 
 }
 
@@ -677,6 +683,11 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 				menusystem_update_values();
 			}
 			break;
+
+		case GNSS_UTILS_ENTRY_IDX_BLUETOOTH:
+			m_callback(m_ble_enabled ? MENUSYSTEM_EVT_BLE_DISABLE : MENUSYSTEM_EVT_BLE_ENABLE, NULL);
+			menusystem_update_values();
+			break;
 	}
 }
 
@@ -702,7 +713,7 @@ void menusystem_init(menusystem_callback_t callback)
 	m_main_menu.entries[MAIN_ENTRY_IDX_TRACKER].value[0] = '\0';
 
 	m_main_menu.entries[MAIN_ENTRY_IDX_GNSS_UTILS].handler = menu_handler_main;
-	m_main_menu.entries[MAIN_ENTRY_IDX_GNSS_UTILS].text = "GNSS Utilities >";
+	m_main_menu.entries[MAIN_ENTRY_IDX_GNSS_UTILS].text = "Settings >";
 	m_main_menu.entries[MAIN_ENTRY_IDX_GNSS_UTILS].value[0] = '\0';
 
 	m_main_menu.entries[MAIN_ENTRY_IDX_APRS].handler = menu_handler_main;
@@ -835,7 +846,29 @@ void menusystem_init(menusystem_callback_t callback)
 
 	m_info_menu.entries[INFO_ENTRY_IDX_VERSION].handler = menu_handler_info;
 	m_info_menu.entries[INFO_ENTRY_IDX_VERSION].text = "FW";
-	strcpy(m_info_menu.entries[INFO_ENTRY_IDX_VERSION].value, VERSION);
+	m_info_menu.entries[INFO_ENTRY_IDX_BUILD].handler = menu_handler_info;
+	m_info_menu.entries[INFO_ENTRY_IDX_BUILD].text = "Build";
+	{
+		// "v1.2-sp9tkn-YYMMDD-HHMM" is too long for one line: the build stamp gets its own
+		const char *v = VERSION;
+		size_t n = strlen(v);
+		bool stamp = (n > 12 && v[n - 5] == '-' && v[n - 12] == '-');
+		for(size_t i = n - 11; stamp && i < n; i++) {
+			if(i != n - 5 && (v[i] < '0' || v[i] > '9')) {
+				stamp = false;
+			}
+		}
+
+		if(stamp) {
+			snprintf(m_info_menu.entries[INFO_ENTRY_IDX_VERSION].value, sizeof(m_info_menu.entries[0].value),
+					"%.*s", (int)(n - 12), v);
+			snprintf(m_info_menu.entries[INFO_ENTRY_IDX_BUILD].value, sizeof(m_info_menu.entries[0].value),
+					"%s", v + n - 11);
+		} else {
+			snprintf(m_info_menu.entries[INFO_ENTRY_IDX_VERSION].value, sizeof(m_info_menu.entries[0].value), "%s", v);
+			snprintf(m_info_menu.entries[INFO_ENTRY_IDX_BUILD].value, sizeof(m_info_menu.entries[0].value), "-");
+		}
+	}
 
 	m_info_menu.entries[INFO_ENTRY_IDX_APRS_SOURCE].handler = menu_handler_info;
 	m_info_menu.entries[INFO_ENTRY_IDX_APRS_SOURCE].text = "Source";
@@ -880,6 +913,10 @@ void menusystem_init(menusystem_callback_t callback)
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].handler = menu_handler_gnss_utils;
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].text = "Units";
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].value[0] = '\0';
+
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].handler = menu_handler_gnss_utils;
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].text = "Bluetooth";
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].value[0] = '\0';
 
 	m_active_menu = NULL;
 }
@@ -928,7 +965,14 @@ void menusystem_render(uint8_t first_line_base)
 		return;
 	}
 
-	for(size_t i = 0; i < m_active_menu->n_entries; i++) {
+	// more entries than lines: scroll so that the selected entry is visible
+	size_t max_lines = (size_t)(EPAPER_HEIGHT - first_line_base) / line_height + 1;
+	size_t first = 0;
+	if(m_active_menu->n_entries > max_lines && m_selected_entry >= max_lines) {
+		first = m_selected_entry - max_lines + 1;
+	}
+
+	for(size_t i = first; i < m_active_menu->n_entries && i < first + max_lines; i++) {
 		uint8_t fg_color, bg_color;
 
 		if(i == m_selected_entry) {
@@ -955,4 +999,13 @@ void menusystem_render(uint8_t first_line_base)
 bool menusystem_is_active(void)
 {
 	return m_active_menu != NULL;
+}
+
+
+void menusystem_close(void)
+{
+	if(m_active_menu) {
+		m_active_menu = NULL;
+		m_callback(MENUSYSTEM_EVT_EXIT_MENU, NULL);
+	}
 }

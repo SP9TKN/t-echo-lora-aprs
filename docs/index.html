@@ -280,6 +280,12 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
   </div>
 
   <div class="card">
+    <div class="livehead"><h2>Table on the T-Echo</h2><span id="calDevState" class="pill">not connected</span></div>
+    <div class="scroll"><table class="tab" id="calDevTab"><thead><tr><th>Sensor T [°C]</th><th>T correction [°C]</th><th>RH correction [%]</th><th>p correction [hPa]</th></tr></thead><tbody></tbody></table></div>
+    <p class="hint" id="calDevInfo">Connect to the T-Echo to see the table it uses.</p>
+  </div>
+
+  <div class="card">
     <h2>Add a measurement point</h2>
     <div class="row3">
       <label class="f"><span>Reference thermometer [°C]</span><input id="refT" inputmode="decimal" autocomplete="off"></label>
@@ -343,6 +349,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <h3>First connection: pairing</h3>
     <p>Saving settings requires pairing. The T-Echo then shows 6 digits on its display.</p>
     <ul>
+      <li><b>The T-Echo is not in the list:</b> Bluetooth may be switched off in its menu: Settings → Bluetooth.</li>
       <li><b>Android, Chrome:</b> click Connect and choose “T-Echo …”. On the first settings read the phone asks for the PIN; enter the digits from the T-Echo display. On Android the page has to be opened from an https:// address, a local file does not work there. Without internet: install it as an app, see “Offline use” below.</li>
       <li><b>Windows, Chrome or Edge:</b> pair once in the system: Settings → Bluetooth &amp; devices → Add device → Bluetooth → “T-Echo …”, enter the PIN from the T-Echo display. Then come back here and click Connect.</li>
       <li><b>iPhone:</b> Safari does not support Bluetooth on web pages. The Bluefy browser works.</li>
@@ -426,7 +433,7 @@ const DEMO=location.hash.startsWith('#demo'), SELFTEST=location.hash==='#demo-te
 const SVC='00000001-b493-bb5d-2a6a-4682945c9e00';
 const U=n=>`0000${n}-b493-bb5d-2a6a-4682945c9e00`;
 const CH={call:U('0101'),cmt:U('0102'),sym:U('0103'),sel:U('0110'),rd:U('0111')};
-const ID={call:1,sym:2,cmt:3,pwr:4,flags:5,lastsym:6,freq:7,mod:8,cal:9,tz:10,cint:11,circ:12,units:13,live:0x20,msgs:0x21,send:0x22,rx:0x23,ver:0x24,boot:0x25};
+const ID={call:1,sym:2,cmt:3,pwr:4,flags:5,lastsym:6,freq:7,mod:8,cal:9,tz:10,cint:11,circ:12,units:13,live:0x20,msgs:0x21,send:0x22,rx:0x23,ver:0x24,boot:0x25,setTime:0x26};
 const NAMES={1:'callsign',2:'symbol',3:'comment',4:'power',5:'packet options',6:'symbol',7:'frequency',8:'modulation',9:'calibration table',10:'time zone',11:'comment interval',12:'circles screen',13:'units'};
 const CAP={tz:1,gnss:2,cint:4,heat:8,msg:16,circ:32,units:64,fw:128}; // byte 1 of the live readout (0x20): what the firmware supports
 const REPO='SP9TKN/t-echo-lora-aprs';
@@ -569,7 +576,7 @@ function progEnd(ok,text){
   $('#progFill').style.width='100%';$('#progTxt').textContent=text;PR.trail.push((ok?'ok: ':'error: ')+text);
   PR.hide=setTimeout(()=>{el.hidden=true;},ok?2000:8000);
 }
-const READ_STEPS=15;
+const READ_STEPS=16;
 
 /* ---------- Bluetooth ---------- */
 const S={device:null,ch:{},notif:false,dev:null,caps:0,calOK:false,calDev:null,hist:[],live:null,busy:false,connecting:false};
@@ -604,7 +611,7 @@ async function writeDirect(key,str,sid,ok,wait){ // callsign/comment/symbol: own
 function authTip(e){return /auth|encrypt|insufficient|permitted|security|unknown reason|not supported/i.test(String(e&&e.message))?' If this is the first connection, pair the T-Echo (see Help).':'';}
 function setConn(text,kind){const el=$('#connState');el.textContent=text;el.dataset.kind=kind||'';$('#btnConn').textContent=connected()?'Disconnect':'Connect to T-Echo';updateButtons();}
 function updateButtons(){const c=connected()&&!S.busy&&!S.connecting;$('#btnRead').disabled=!c;$('#btnSave').disabled=!c;$('#btnCalRead').disabled=!(c&&S.calOK);$('#btnCalSave').disabled=!(c&&S.calOK);$('#btnConn').disabled=S.connecting;$('#btnBoot').disabled=!(c&&(S.caps&CAP.fw));$('#btnMsgSend').disabled=!(c&&(S.caps&CAP.msg)&&$('#msgTo').value&&$('#msgText').value.trim());}
-function onDisc(){S.ch={};S.notif=false;S.calOK=false;liveStop();msgStop();MSG.list=[];MSG.changes=-1;renderMsgs();setConn('Disconnected','');log('Disconnected');renderLive();}
+function onDisc(){S.ch={};S.notif=false;S.calOK=false;setTimeout(renderCalDev,0);liveStop();msgStop();MSG.list=[];MSG.changes=-1;renderMsgs();setConn('Disconnected','');log('Disconnected');renderLive();}
 async function connect(){
   if(!navigator.bluetooth){msg('This browser does not support Bluetooth.','err');return;}
   S.connecting=true;setConn('Connecting…','busy');
@@ -658,14 +665,18 @@ async function readAll(steps){
     st('Reading the circles screen');if(S.caps&CAP.circ) d.circ=decCirc(await selRead(ID.circ)); // nothing stored = 25 km
     st('Reading the units');if(S.caps&CAP.units){const un=await selRead(ID.units);d.units=un?un[0]:0;} // nothing stored = metric
     st('Reading the firmware version');if(S.caps&CAP.fw){const v=await selRead(ID.ver);d.version=v?dec(v):null;}
+    // the T-Echo takes the time of this device while it has no GNSS time yet (clock, times of messages)
+    st('Setting the clock');if(S.caps&CAP.fw){try{const t=Math.floor(Date.now()/1000),v=await xfer(new Uint8Array([ID.setTime,t&255,(t>>>8)&255,(t>>>16)&255,(t>>>24)&255]));
+      if(!(v.getUint8(0)&0x80)&&v.byteLength>1&&v.getUint8(1)===1)log('The T-Echo had no GNSS time yet: clock set from this device');}catch(e){/* older firmware */}}
     st('Reading the calibration table');
     const c=S.calOK?await selRead(ID.cal):null;
     S.calDev=c?decodeCal(c):{flags:0,tau:0,rows:[]};
+    if(S.calDev&&S.calDev.rows.length&&!CAL.rows.length){CAL.rows=S.calDev.rows.map(r=>({...r}));setCalOptions(S.calDev.flags,S.calDev.tau);saveDraft();renderTable();}
     $('#calUnsup').hidden=S.calOK;
     log(`Settings read (calibration: ${S.calOK?'supported':'not in firmware'}, time zone: ${d.tz?tzName(d.tz):'not in firmware'}, comment: ${d.cint!=null?cintTxt(d.cint):'not in firmware'})`);
   }
   S.dev=d;fillForm(d);
-  updateButtons();renderLive();renderCalCaps();
+  updateButtons();renderLive();renderCalCaps();renderCalDev();
   MSG.changes=-1;MSG.list=[];MSG.count=0;MSG.limit=20;if(curTab==='msg'){renderMsgs();msgStart();}
   renderFw();
 }
@@ -759,7 +770,7 @@ function renderCaps(f){
   if(!okTz) h='This firmware has no time zone: the clock shows UTC. Flash the firmware from github.com/SP9TKN/t-echo-lora-aprs (December 2026 or newer).';
   else if(!f.tz) h='Enter an offset, e.g. +5:30, -3 or 2.';
   else{const n=tzAt(f.tz,Date.now()/1000);
-    h=`The T-Echo will now show ${n.hm} ${n.label}. Only the clock on the display; APRS packets always use UTC. Takes effect immediately, no reset. On the T-Echo: GNSS Utilities → Time zone.`;}
+    h=`The T-Echo will now show ${n.hm} ${n.label}. Only the clock on the display; APRS packets always use UTC. Takes effect immediately, no reset. On the T-Echo: Settings → Time zone.`;}
   $('#tzHint').textContent=h;
   $('#cint').disabled=!okC;
   if(!okC) h='This firmware always uses the automatic comment interval.';
@@ -774,7 +785,7 @@ function renderCaps(f){
   const okCi=capOK(CAP.circ),ce=okCi?circErr(f.circ):'';
   for(let i=1;i<=4;i++){$('#ring'+i).disabled=!okCi;$('#ring'+i).classList.toggle('bad',!!ce&&/ring/i.test(ce));}
   const okU=capOK(CAP.units);$('#units').disabled=!okU;
-  $('#unitsHint').textContent=okU?'For everything the T-Echo shows: GNSS, speed, distances, weather, Circles. APRS packets always use the APRS units. Takes effect immediately. Also in the T-Echo menu: GNSS Utilities → Units (newer firmware).':'This firmware always shows metric units.';
+  $('#unitsHint').textContent=okU?'For everything the T-Echo shows: GNSS, speed, distances, weather, Circles. APRS packets always use the APRS units. Takes effect immediately. Also in the T-Echo menu: Settings → Units (newer firmware).':'This firmware always shows metric units.';
   $('#circAge').disabled=!okCi;$('#circAge').classList.toggle('bad',!!ce&&/minutes/.test(ce));
   $('#circHint').textContent=!okCi?'This firmware has no Circles screen.':(ce||'Your position in the middle, north up; the largest ring sets the scale. Stations the T-Echo heard (receiver on) are shown with their callsign, those beyond the scale at the edge. 0 minutes = all stations. Takes effect immediately.');
 }
@@ -857,7 +868,7 @@ function renderTable(){
     return `<td><input data-i="${i}" data-k="${k}" inputmode="decimal" autocomplete="off" value="${esc(val)}" placeholder="${ph}" aria-label="${COLNAME[k]}, row ${i+1}" class="${Number.isNaN(r[k])?'bad':''}"></td>`;};
   tb.innerHTML=CAL.rows.length?CAL.rows.map((r,i)=>`<tr>${cell(r,'t',i,2)}${cell(r,'dT',i,2)}${cell(r,'dH',i,2)}${cell(r,'dP',i,2)}<td><button class="btn ghost del" data-del="${i}">Delete</button></td></tr>`).join(''):'<tr class="empty"><td colspan="5">No rows. Add a measurement point above or an empty row.</td></tr>';
   const n=f.length;$('#tabCount').textContent=`${n}/16 rows`;$('#tabCount').dataset.kind=n>16?'err':'';
-  drawCharts();
+  drawCharts();renderCalDev();
 }
 tbInit();
 function tbInit(){
@@ -894,13 +905,26 @@ async function saveCal(){
     let back=null;
     for(let i=0;i<6;i++){await sleep(250*(i+1));back=await gq(()=>selRead(ID.cal));if(back&&back.length>=bytes.length&&bytes.every((x,j)=>back[j]===x))break;back=null;}
     if(!back) throw new Error('the T-Echo returns a different table than sent');
-    S.calDev=decodeCal(back);log(`Calibration table saved (${rowsTxt(r.rows.length)}, flags ${calFlags()}, time constant ${r.tau||20} min)`);
+    S.calDev=decodeCal(back);renderCalDev();log(`Calibration table saved (${rowsTxt(r.rows.length)}, flags ${calFlags()}, time constant ${r.tau||20} min)`);
     msg(`Saved and verified: ${rowsTxt(r.rows.length)}. The T-Echo applies the table immediately`+(calFlags()&1?' (asterisk next to the values on the weather screen).':', but the calibration is disabled.'),'ok');
     progEnd(true,'Table saved and verified.');
     if(curTab==='kal'&&connected())await gq(pollLive);
     return true;
   }catch(e){msg('Table save error: '+e.message+authTip(e),'err');log('Table save error: '+e.message);progEnd(false,'Saving the table failed: '+e.message);return false;}
   finally{S.busy=false;updateButtons();}
+}
+// the table stored on the T-Echo (read when connecting, after saving or reading)
+function renderCalDev(){
+  const c=connected(),d=S.calDev,tb=$('#calDevTab tbody'),st=$('#calDevState');
+  if(c&&!S.calOK){st.textContent='not in firmware';st.dataset.kind='err';tb.innerHTML='';$('#calDevInfo').textContent='This firmware has no sensor calibration.';return;}
+  st.textContent=c?(d&&d.rows.length?rowsTxt(d.rows.length):'no table'):(d?'not connected (last read)':'not connected');st.dataset.kind=c&&d&&d.rows.length?'ok':'';
+  if(!d){tb.innerHTML='';$('#calDevInfo').textContent='Connect to the T-Echo to see the table it uses.';return;}
+  tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr><td>${fmt(r.t,2)}</td><td>${fmt(r.dT,2)}</td><td>${fmt(r.dH,2)}</td><td>${fmt(r.dP,2)}</td></tr>`).join('')
+    :'<tr class="empty"><td colspan="4">The T-Echo has no table stored: it shows the raw sensor values.</td></tr>';
+  const w=filled(),tau=+$('#cTau').value||20,yes=b=>b?'yes':'no';
+  const same=d.rows.length===w.length&&d.rows.every((r,i)=>['t','dT','dH','dP'].every(k=>Math.abs((w[i][k]??0)-(r[k]??0))<0.005))&&d.flags===calFlags()&&(!(d.flags&4)||(d.tau||20)===tau);
+  $('#calDevInfo').textContent=d.rows.length?`Calibration enabled: ${yes(d.flags&1)}. Humidity via dew point: ${yes(d.flags&2)}. Only while the GNSS is powered: ${yes(d.flags&4)}${d.flags&4?`, warm-up time constant ${d.tau||20} min`:''}. `
+    +(same?'The working table below is the same.':'The working table below differs: “Save table to T-Echo” sends it, “Read table from T-Echo” takes this one over.'):'';
 }
 function setCalOptions(flags,tau){$('#cEn').checked=!!(flags&1);$('#cDew').checked=!!(flags&2);$('#cHeat').checked=!!(flags&4);$('#cTau').value=String(tau||20);renderCalCaps();}
 async function readCal(){
@@ -910,7 +934,7 @@ async function readCal(){
     if(!d) throw new Error('unknown table format');
     S.calDev=d;const prev={rows:CAL.rows.slice(),flags:calFlags(),tau:$('#cTau').value};
     CAL.rows=d.rows.map(r=>({...r}));if(c)setCalOptions(d.flags,d.tau);
-    saveDraft();renderTable();
+    saveDraft();renderTable();renderCalDev();
     msg(c?`Read the table from the T-Echo: ${rowsTxt(d.rows.length)}.`:'The T-Echo has no table stored yet.','ok',()=>{CAL.rows=prev.rows;setCalOptions(prev.flags,prev.tau);saveDraft();renderTable();});
     progEnd(true,'Table read.');
   }catch(e){msg('Table read error: '+e.message+authTip(e),'err');progEnd(false,'Reading the table failed: '+e.message);}
@@ -1280,6 +1304,7 @@ function installMock(){
     if(id===0x22){const [okS,r]=msgSend(d.slice(1));return notify(id,okS,okS?r:new Uint8Array([r]));}
     if(id===0x23){M.rx=!!d[1];M.hold=false;return notify(id,true,new Uint8Array([M.rx?1:0]));}
     if(id===0x25){if(d[1]!==0x57)return notify(id,false,null);M.boot=true;return notify(id,true,new Uint8Array([0x57]));}
+    if(id===0x26){if(d.length<5)return notify(id,false,null);const taken=!M.clockValid;if(taken){M.clockValid=true;M.clockSet=d[1]|(d[2]<<8)|(d[3]<<16)|(d[4]<<24)>>>0;}return notify(id,true,new Uint8Array([taken?1:0]));}
     let data=d.slice(1);if(id===1||id===3){const z=data.indexOf(0);data=z>=0?data.slice(0,z+1):Uint8Array.from([...data,0]);}
     if(!(id>=1&&id<=13)||!valid(id,data)||data.length<LMIN[id]||data.length>LMAX[id]||!put(id,data)){const v=M.flash.get(id);return notify(id,false,v||null);}
     notify(id,true,data);};
@@ -1353,6 +1378,7 @@ async function selfTest(){
     ok(validateForm(formState()).length===0&&$('#cHeat').disabled&&$('#ring1').disabled,'old firmware: form still valid, heating model and circles disabled');
     M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;await gq(()=>readAll());ok(!$('#tz').disabled&&$('#tz').value==='60,1'&&!$('#cHeat').disabled,'new firmware: time zone from the T-Echo');
     // units
+    ok(M.clockValid&&Math.abs(M.clockSet-Date.now()/1000)<120,'clock of the T-Echo set from this device after connecting');
     ok($('#units').value==='0'&&!$('#units').disabled,'units: metric by default');
     ok($('#btnInstall').hidden===!installEvt&&(location.protocol==='file:')===/opened from a file/.test($('#installState').textContent),'offline: install button and hint match where the page comes from ('+location.protocol+')');
     setv('#units','1');onFormInput();ok(await saveSettings()&&M.flash.get(13)[0]===1&&/no reset/.test($('#msg').textContent),'units imperial stored, no reset');
@@ -1419,6 +1445,7 @@ async function selfTest(){
     $('#cHeat').checked=true;setv('#cTau','20');renderCalCaps();
     ok(await saveCal(),'table saved: '+$('#msg').textContent);
     const d=decodeCal(M.flash.get(9));ok(d&&d.rows.length===3&&d.flags===7&&d.tau===20&&d.rows[1].t===14&&d.rows[1].dT===-5.4,'flash: 3 rows, flags 7, time constant 20 min');
+    ok($$('#calDevTab tbody tr').length===3&&/3 rows/.test($('#calDevState').textContent)&&/same/.test($('#calDevInfo').textContent),'table on the T-Echo shown: '+$('#calDevInfo').textContent);
     M.fixedLevel=0.5;await gq(pollLive);
     ok(Math.abs(S.live.level-0.5)<1e-4&&/match/.test($('#liveInfo').textContent),'T-Echo and page agree at 50 % warm-up: '+$('#liveInfo').textContent);
     {const L=S.live,kT=interpCol(d.rows,'dT',L.raw[0]),kP=interpCol(d.rows,'dP',L.raw[0]);

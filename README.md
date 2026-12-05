@@ -45,7 +45,9 @@ New in this fork:
   itself while waiting). New screen **Messages**: 4 messages per page, the touch button pages through them, a
   scroll bar shows the position. The T-Echo keeps the **100 newest messages**, also after a reset or shutdown: each
   message is written once to a log in its own flash area (32 kB, apart from the settings), a final state adds a
-  few bytes. The configurator shows the newest 20 and older ones on request, and reads only what is new.
+  few bytes. A message received before the T-Echo knew the time gets the time of reception as soon as the clock
+  is set (GNSS or configurator). A new message is shown at once, also when the menu is open. The configurator
+  shows the newest 20 and older ones on request, and reads only what is new.
 - **GPS, GLONASS and BeiDou**: the GNSS module (Quectel L76K) now uses BeiDou as well – more satellites, a faster
   and steadier fix. The GNSS screen shows per system the satellites used, tracked and in view.
 - **Circles screen**: your position in the middle, north up, up to 4 distance rings (default: one ring at 25 km,
@@ -53,17 +55,22 @@ New in this fork:
   stations beyond the largest ring are drawn at the edge. Bottom left: your speed; bottom right: your heading as an
   arrow and in degrees (shown above walking speed). Refreshed every 15 s while the GNSS is on, earlier only when the
   heading changes by 15° or the speed by 3 km/h, at most every 10 s: every e-paper refresh costs energy.
-- **Metric or imperial units** (configurator or menu *GNSS Utilities → Units*): altitude, speed, distances,
+- **Metric or imperial units** (configurator or menu *Settings → Units*): altitude, speed, distances,
   temperature and pressure on all screens. APRS packets keep the units the APRS specification prescribes.
 - **BME280 calibration**: a correction table (up to 16 points) indexed by the sensor temperature, for temperature,
   humidity and pressure. Humidity can be recalculated physically for the corrected temperature (dew point).
   Optional heating model: the temperature and humidity corrections only apply while the GNSS is powered and grow
   as the T-Echo warms up (first-order model with a configurable time constant); the pressure correction always
   applies. Corrected values are marked with `*` on the weather screen and used in the APRS weather report.
-  The configurator shows the live sensor readings and helps to add measurement points.
+  The configurator shows the table stored on the T-Echo, the live sensor readings and helps to add measurement
+  points.
 - **Time zone** for the clock screen: UTC, CET/CEST with automatic EU daylight saving time or a fixed offset
-  (menu *GNSS Utilities → Time zone*); in the configurator any offset, with or without EU daylight saving time.
-  APRS packets stay in UTC.
+  (menu *Settings → Time zone*); in the configurator any offset, with or without EU daylight saving time.
+  APRS packets stay in UTC. Without a GNSS time yet, the T-Echo takes the time of the phone or PC when the
+  configurator connects; GNSS time has priority.
+- **Menu *Settings*** (formerly *GNSS Utilities*): Keep GNSS powered, cold restart, time zone, units and
+  **Bluetooth on/off** (off: the T-Echo cannot be found, saves some energy and stays off after a restart). The
+  menu scrolls when it has more entries than lines; *Info* shows the firmware and its build date on two lines.
 - **Comment interval**: automatic (as before), in every frame or in every n-th frame
   (menu *APRS Config → Advanced → Comment*).
 - **Keep GNSS powered** is remembered after shutdown and reset.
@@ -79,8 +86,8 @@ New in this fork:
 |:-:|:-:|:-:|:-:|
 | <img src="doc/screenshots/rendered/01_startup.png" width="190"><br>Start screen | <img src="doc/screenshots/rendered/02_gnss_status.png" width="190"><br>GNSS status: GPS, GLONASS, **BeiDou** | <img src="doc/screenshots/rendered/03_tracker.png" width="190"><br>Tracker | <img src="doc/screenshots/rendered/04_rx_overview.png" width="190"><br>Received packets |
 | <img src="doc/screenshots/rendered/05_rx_detail.png" width="190"><br>Packet details | <img src="doc/screenshots/rendered/06_clock_weather.png" width="190"><br>Clock (local time) and corrected weather | <img src="doc/screenshots/rendered/07_circles.png" width="190"><br>**Circles** | <img src="doc/screenshots/rendered/08_messages.png" width="190"><br>**Messages** with scroll bar |
-| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>Bluetooth pairing PIN | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Main menu | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>GNSS Utilities with **Time zone** and **Units** | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
-| <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced with **Comment** interval | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Firmware update** | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Clock and weather, **imperial** |
+| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>Bluetooth pairing PIN | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Main menu | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>**Settings** with time zone, units and Bluetooth | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
+| <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced with **Comment** interval | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info: firmware and build | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Firmware update** | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Clock and weather, **imperial** |
 | <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperial** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperial** | | |
 
 The pictures are rendered by [test/screens](test/screens) from the firmware's own drawing code; callsigns and
@@ -156,6 +163,7 @@ The T-Echo has a touch button on the top, a push button at the bottom left and t
 | `0x23` (virtual) | receiver on/off |
 | `0x24` (virtual) | firmware version (select) |
 | `0x25` (virtual) | write `0x57`: restart into the UF2 bootloader |
+| `0x26` (virtual) | write a UNIX time (uint32): taken while the T-Echo has no GNSS time (answer 1 = taken) |
 
 Details are in [src/settings.h](src/settings.h); the original interface is described in
 [doc/manual.adoc](doc/manual.adoc).

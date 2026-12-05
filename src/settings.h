@@ -118,6 +118,11 @@ typedef enum
 #define SETTINGS_VIRTUAL_ID_VERSION       0x24
 #define SETTINGS_VIRTUAL_ID_BOOTLOADER    0x25
 
+/**@brief Clock: write a UNIX time (uint32, little endian) to SETTINGS_VIRTUAL_ID_SET_TIME.
+ * It is taken only while the T-Echo has no time from the GNSS yet (answer [1]:
+ * taken, [0]: GNSS time kept). The web configurator sends it after connecting. */
+#define SETTINGS_VIRTUAL_ID_SET_TIME      0x26
+
 /**@brief Events sent via the callback function.
  */
 typedef enum

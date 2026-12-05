@@ -175,6 +175,14 @@ static void test_send_receive(void)
 	rx("N9CALL-1>APRS::N0CALL-7 :t", 90000);
 	CHECK(!messages_get(0)->time_valid && messages_get(0)->time == 90, "uptime seconds");
 	clock_valid = true;
+	// the clock becomes valid later (GNSS or the web configurator): the real time is filled in
+	uint32_t changes_before = messages_change_count();
+	messages_fix_times(1796001000u, 100); // now: 100 s after the start
+	CHECK(messages_get(0)->time_valid && messages_get(0)->time == 1796001000u - 10 && messages_change_count() != changes_before,
+			"time of reception filled in: %u", messages_get(0)->time);
+	CHECK(!messages_get(0)->stored, "message written to the log again with its time");
+	messages_fix_times(1796002000u, 1100);
+	CHECK(messages_get(0)->time == 1796001000u - 10, "a valid time is not changed again");
 }
 
 static void test_save_restore(void)
