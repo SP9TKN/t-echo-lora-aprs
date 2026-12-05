@@ -59,6 +59,7 @@ typedef enum
 	SETTINGS_ID_UNITS            = 0x000D, // uint8: units on the display, 0 metric, 1 imperial (display.h)
 	SETTINGS_ID_MESSAGES         = 0x000E, // newest APRS messages, see messages.h (internal, not accessible via BLE)
 	SETTINGS_ID_BEACONING        = 0x000F, // when position and weather reports are sent, see beacon.h
+	SETTINGS_ID_DISPLAY_INVERT   = 0x0010, // uint8: 1 = inverted colors on the display (white on black)
 
 	SETTINGS_NUM_IDS
 } settings_id_t;
@@ -93,6 +94,7 @@ typedef enum
 #define SETTINGS_WX_LIVE_CAP2_BEACONING 0x01 // SETTINGS_ID_BEACONING
 #define SETTINGS_WX_LIVE_CAP2_APPLY_NOW 0x02 // LoRa power, APRS flags and an empty comment take effect without a restart
 #define SETTINGS_WX_LIVE_CAP2_BEACON_NOW 0x04 // SETTINGS_VIRTUAL_ID_BEACON_NOW
+#define SETTINGS_WX_LIVE_CAP2_INVERT    0x08 // SETTINGS_ID_DISPLAY_INVERT
 
 /**@brief APRS messages over the BLE settings interface.
  *

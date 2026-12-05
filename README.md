@@ -69,12 +69,13 @@ New in this fork:
   (menu *Settings → Time zone*); in the configurator any offset, with or without EU daylight saving time.
   APRS packets stay in UTC. Without a GNSS time yet, the T-Echo takes the time of the phone or PC when the
   configurator connects; GNSS time has priority.
-- **Menu *Settings*** (formerly *GNSS Utilities*): Keep GNSS powered, cold restart, time zone, units and
-  **Bluetooth on/off** (off: the T-Echo cannot be found, saves some energy and stays off after a restart). The
+- **Menu *Settings*** (formerly *GNSS Utilities*): Keep GNSS powered, cold restart, time zone, units,
+  **inverted colors** (white on black, also in the configurator) and **Bluetooth on/off** (off: the T-Echo cannot be found, saves some energy and stays off after a restart). The
   menu scrolls when it has more entries than lines; *Info* shows the firmware and its build date on two lines.
 - **Position reports**: standard rules (as before), **SmartBeaconing** (interval by speed, reports on turns,
   minimum distance, a report while standing still; presets for walking, bicycle and car after the CA2RXU tracker)
-  or a fixed interval, and the weather report interval (configurator, *Settings → Position reports*).
+  or a fixed interval, and the weather report interval (configurator, *Settings → Position reports*). The map symbol
+  selects the preset (person on foot, bicycle, car and other vehicles), also when it is changed on the T-Echo.
 - **Comment interval**: automatic (as before), in every frame or in every n-th frame
   (menu *APRS Config → Advanced → Comment*).
 - **Keep GNSS powered** is remembered after shutdown and reset.
@@ -92,7 +93,7 @@ New in this fork:
 | <img src="doc/screenshots/rendered/05_rx_detail.png" width="190"><br>Packet details | <img src="doc/screenshots/rendered/06_clock_weather.png" width="190"><br>Clock (local time) and corrected weather | <img src="doc/screenshots/rendered/07_circles.png" width="190"><br>**Circles** | <img src="doc/screenshots/rendered/08_messages.png" width="190"><br>**Messages** with scroll bar |
 | <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>Bluetooth pairing PIN | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Main menu | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>**Settings** with time zone, units and Bluetooth | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
 | <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced with **Comment** interval | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info: firmware and build | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Firmware update** | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Clock and weather, **imperial** |
-| <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperial** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperial** | | |
+| <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperial** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperial** | <img src="doc/screenshots/rendered/19_startup_inverted.png" width="190"><br>Start screen, **inverted colors** | <img src="doc/screenshots/rendered/20_circles_inverted.png" width="190"><br>Circles, **inverted colors** |
 
 The pictures are rendered by [test/screens](test/screens) from the firmware's own drawing code; callsigns and
 positions are made up.
@@ -162,6 +163,7 @@ The T-Echo has a touch button on the top, a push button at the bottom left and t
 | `0x0D` | units on the display: 0 metric, 1 imperial |
 | `0x0E` | messages saved by earlier firmware (internal: taken over once into the message log, then deleted) |
 | `0x0F` | position reports: standard, SmartBeaconing or fixed interval, weather report interval (format in [src/beacon.h](src/beacon.h)) |
+| `0x10` | inverted colors on the display: 0 normal, 1 white on black |
 | `0x20` (virtual) | live BME280 readout, firmware capabilities (bytes 1 and 32), warm-up level |
 | `0x21` (virtual) | message list (select: summary, write index: one message, 0 = newest) |
 | `0x22` (virtual) | send a message (`ADDRESSEE\0text`) |
@@ -171,8 +173,8 @@ The T-Echo has a touch button on the top, a push button at the bottom left and t
 | `0x26` (virtual) | write a UNIX time (uint32): taken while the T-Echo has no GNSS time (answer 1 = taken) |
 | `0x27` (virtual) | write anything: send the position (and the weather report, if on) at once or with the next fix (answer 1 = now, 2 = waiting for a fix); error while the tracker is off |
 
-Details are in [src/settings.h](src/settings.h); the original interface is described in
-[doc/manual.adoc](doc/manual.adoc).
+Details are in [src/settings.h](src/settings.h); the original interface is described in the
+[manual of the original project](https://github.com/cfr34k/t-echo-lora-aprs/blob/main/doc/manual.adoc).
 
 ## Building
 

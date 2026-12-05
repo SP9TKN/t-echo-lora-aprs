@@ -96,6 +96,7 @@
 #include "leds.h"
 #include "buttons.h"
 #include "tracker.h"
+#include "beacon.h"
 #include "utils.h"
 #include "settings.h"
 #include "menusystem.h"
@@ -528,7 +529,8 @@ static void notify_wx_live(void)
 
 	memcpy(value + 28, &age_ms, sizeof(age_ms));
 
-	value[32] = SETTINGS_WX_LIVE_CAP2_BEACONING | SETTINGS_WX_LIVE_CAP2_APPLY_NOW | SETTINGS_WX_LIVE_CAP2_BEACON_NOW;
+	value[32] = SETTINGS_WX_LIVE_CAP2_BEACONING | SETTINGS_WX_LIVE_CAP2_APPLY_NOW | SETTINGS_WX_LIVE_CAP2_BEACON_NOW
+		| SETTINGS_WX_LIVE_CAP2_INVERT;
 
 	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
 			SETTINGS_VIRTUAL_ID_WX_LIVE, true, value, sizeof(value));
@@ -895,11 +897,33 @@ static void circles_redraw_check(void)
 }
 
 
+/* The map symbol selects the SmartBeaconing preset; stored as soon as the settings module is free. */
+static bool    m_store_beaconing = false;
+static uint8_t m_store_beaconing_tries = 0;
+
+static void beaconing_follow_symbol(char table, char symbol)
+{
+	if(tracker_beaconing_follow_symbol(table, symbol)) {
+		m_store_beaconing = true;
+		m_store_beaconing_tries = 0;
+	}
+}
+
 /* Settings that were applied at startup but still have to be stored in flash.
  * Only one write can be pending, so they are written one after another. */
 static void process_deferred_stores(void)
 {
 	static uint8_t attempts = 0;
+
+	// position reports changed by a new map symbol (one write at a time; retried while the symbol is stored)
+	if(m_store_beaconing) {
+		uint8_t bc[BEACON_CONFIG_LEN];
+		tracker_get_beaconing(bc);
+		if(settings_write(SETTINGS_ID_BEACONING, bc, sizeof(bc)) == NRF_SUCCESS || ++m_store_beaconing_tries > 100) {
+			m_store_beaconing = false;
+		}
+		return;
+	}
 
 	if(!m_store_pl_mod && !m_store_owner_calib) {
 		return;
@@ -1021,6 +1045,7 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 				settings_write(SETTINGS_ID_LAST_BLE_SYMBOL, buf, sizeof(buf));
 
 				aprs_set_icon(table, symbol);
+				beaconing_follow_symbol(table, symbol);
 			}
 			break;
 
@@ -1034,6 +1059,11 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 			} else if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_VERSION) {
 				aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
 						SETTINGS_VIRTUAL_ID_VERSION, true, (const uint8_t*)VERSION, (uint16_t)strlen(VERSION));
+			} else if(evt->params.setting.setting_id == SETTINGS_ID_BEACONING) {
+				// what the tracker really uses (the stored setting, a preset of the map symbol or the defaults)
+				uint8_t bc[BEACON_CONFIG_LEN];
+				tracker_get_beaconing(bc);
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, SETTINGS_ID_BEACONING, true, bc, sizeof(bc));
 			} else if(evt->params.setting.setting_id == SETTINGS_ID_MESSAGES) {
 				// internal record; the messages are read via SETTINGS_VIRTUAL_ID_MESSAGES
 				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, SETTINGS_ID_MESSAGES, false, NULL, 0);
@@ -1143,6 +1173,18 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 							m_epaper_update_requested = true;
 						} else {
 							err_code = NRF_ERROR_INVALID_DATA;
+						}
+						break;
+
+					case SETTINGS_ID_DISPLAY_INVERT:
+						// apply immediately, with a full refresh against ghosting
+						if(evt->params.setting.data_len != 1 || evt->params.setting.data[0] > 1) {
+							err_code = NRF_ERROR_INVALID_DATA;
+						} else {
+							display_set_inverted(evt->params.setting.data[0] != 0);
+							m_epaper_force_full_refresh = true;
+							m_epaper_update_requested = true;
+							err_code = NRF_SUCCESS;
 						}
 						break;
 
@@ -1995,6 +2037,12 @@ static void cb_settings(settings_evt_t evt, settings_id_t id)
 				display_set_units(buffer[0]);
 			}
 
+			len = sizeof(buffer);
+			err_code = settings_query(SETTINGS_ID_DISPLAY_INVERT, buffer, &len);
+			if(err_code == NRF_SUCCESS && len >= 1) {
+				display_set_inverted(buffer[0] != 0);
+			}
+
 			{
 				// messages saved by earlier firmware (before the flash log)
 				size_t msg_len = sizeof(m_msg_saved);
@@ -2168,6 +2216,21 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 			persist_state_flag(APRS_FLAG_STARTUP_BLE_OFF, true);
 			break;
 
+		case MENUSYSTEM_EVT_INVERT_ENABLE:
+		case MENUSYSTEM_EVT_INVERT_DISABLE:
+			{
+				uint8_t inverted = (evt == MENUSYSTEM_EVT_INVERT_ENABLE) ? 1 : 0;
+				display_set_inverted(inverted != 0);
+				m_epaper_force_full_refresh = true;
+				m_epaper_update_requested = true;
+
+				ret_code_t err_code = settings_write(SETTINGS_ID_DISPLAY_INVERT, &inverted, sizeof(inverted));
+				if(err_code != NRF_SUCCESS) {
+					NRF_LOG_WARNING("Could not store the inverted colors: 0x%08x", err_code);
+				}
+			}
+			break;
+
 		case MENUSYSTEM_EVT_UNITS_CHANGED:
 			if(data->units.units <= DISPLAY_UNITS_IMPERIAL) {
 				uint8_t units = data->units.units;
@@ -2203,6 +2266,7 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 				settings_write(SETTINGS_ID_SYMBOL_CODE, buf, sizeof(buf));
 
 				aprs_set_icon(table, symbol);
+				beaconing_follow_symbol(table, symbol);
 			}
 			break;
 

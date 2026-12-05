@@ -24,7 +24,7 @@
  *
  *   render_screens <output dir>
  *
- * <output dir>/raw/<name>.png  200x200, black and white (like doc/screenshots/raw)
+ * <output dir>/raw/<name>.png  200x200, black and white (like doc/screenshots/rendered/raw)
  * <output dir>/<name>.png      400x400, e-paper colours, for documentation
  *
  * All callsigns and positions are made up.
@@ -311,6 +311,7 @@ static void setup(void)
 		{"DG7XX-5",  18.0f, 315.0f, 12},
 		{"DB1XX-7",  12.0f,  40.0f,  6},
 		{"DO9XX-9",   5.0f, 270.0f,  2},
+		{"DO1XX-1",   0.01f, 60.0f,  1},  // next to us: drawn just outside the own-position cross
 	};
 	for(unsigned i = 0; i < sizeof(st) / sizeof(st[0]); i++) {
 		float b = st[i].bearing * 3.14159265f / 180.0f;
@@ -413,6 +414,13 @@ int main(int argc, char **argv)
 	m_display_state = DISP_STATE_TRACKER;
 	shot("18_tracker_imperial");
 	display_set_units(DISPLAY_UNITS_METRIC);
+
+	display_set_inverted(true);
+	m_display_state = DISP_STATE_STARTUP;
+	shot("19_startup_inverted");
+	m_display_state = DISP_STATE_CIRCLES;
+	shot("20_circles_inverted");
+	display_set_inverted(false);
 
 	return 0;
 }

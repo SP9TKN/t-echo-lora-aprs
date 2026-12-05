@@ -187,8 +187,40 @@ static void test_fixed(void)
 	CHECK(beacon_wx_interval_ms(&c) == 600000, "weather every 10 min");
 }
 
+static void test_presets(void)
+{
+	CHECK(beacon_preset_for_symbol('/', '[') == BEACON_PRESET_WALK, "person on foot: walking");
+	CHECK(beacon_preset_for_symbol('/', 'b') == BEACON_PRESET_BIKE, "bicycle: bicycle");
+	const char car[] = "<>jvkuU";
+	for(const char *c = car; *c; c++) {
+		CHECK(beacon_preset_for_symbol('/', *c) == BEACON_PRESET_CAR, "/%c: car", *c);
+	}
+	CHECK(beacon_preset_for_symbol('/', '_') == BEACON_PRESET_NONE && beacon_preset_for_symbol('\\', 'b') == BEACON_PRESET_NONE
+			&& beacon_preset_for_symbol('/', '-') == BEACON_PRESET_NONE, "other symbols: no preset");
+
+	beacon_config_t c, d;
+	uint8_t b[BEACON_CONFIG_LEN];
+	beacon_config_default(&c);
+	c.mode = BEACON_MODE_FIXED; c.standing_min = 7; c.fixed_interval_s = 99; c.wx_interval_min = 9;
+	beacon_apply_preset(&c, BEACON_PRESET_CAR);
+	CHECK(c.slow_speed_kmh == 10 && c.fast_speed_kmh == 70 && c.turn_min_deg == 10 && c.turn_slope == 80 && c.min_dist_m == 100
+			&& c.mode == BEACON_MODE_FIXED && c.standing_min == 7 && c.fixed_interval_s == 99 && c.wx_interval_min == 9,
+			"car preset: smart values set, mode and other intervals kept");
+	beacon_apply_preset(&c, BEACON_PRESET_WALK);
+	CHECK(c.slow_speed_kmh == 3 && c.fast_speed_kmh == 15 && c.min_dist_m == 50 && c.turn_time_s == 20, "walking preset");
+	for(int p = BEACON_PRESET_WALK; p <= BEACON_PRESET_CAR; p++) {
+		beacon_apply_preset(&c, (beacon_preset_t)p);
+		beacon_config_encode(&c, b);
+		CHECK(beacon_config_decode(&d, b, sizeof(b)), "preset %d passes the firmware limits", p);
+	}
+	d = c;
+	beacon_apply_preset(&c, BEACON_PRESET_NONE);
+	CHECK(memcmp(&c, &d, sizeof(c)) == 0, "no preset: nothing changed");
+}
+
 int main(void)
 {
+	test_presets();
 	test_config();
 	test_smart_interval();
 	test_standard();

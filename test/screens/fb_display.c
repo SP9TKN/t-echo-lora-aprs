@@ -61,6 +61,16 @@ void epaper_fb_clear(uint8_t color)
 }
 
 
+void epaper_fb_invert(void)
+{
+	for(int y = 0; y < EPAPER_HEIGHT; y++) {
+		for(int x = 0; x < EPAPER_WIDTH; x++) {
+			g_fb[y][x] ^= 1;
+		}
+	}
+}
+
+
 void epaper_fb_move_to(uint8_t x, uint8_t y)
 {
 	m_cursor.x = x;

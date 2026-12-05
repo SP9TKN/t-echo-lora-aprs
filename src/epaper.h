@@ -132,6 +132,9 @@ void epaper_config_gpios(bool power_supplied);
  */
 void epaper_fb_clear(uint8_t color);
 
+/**@brief Invert all pixels of the frame buffer (white on black). */
+void epaper_fb_invert(void);
+
 /**@brief Set the specified pixel to the given color.
  *
  * @param x       The x coordinate of the pixel.

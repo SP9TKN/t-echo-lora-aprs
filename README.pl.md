@@ -77,6 +77,8 @@ Nowe w tym forku:
 - **Wysyłanie pozycji**: zasady standardowe (jak dotąd), **SmartBeaconing** (odstęp zależny od prędkości, ramka na
   zakręcie, minimalny dystans, ramka na postoju; zestawy dla pieszego, roweru i samochodu wzorowane na trackerze
   CA2RXU) albo stały odstęp, oraz co ile minut raport pogodowy (konfigurator, *Settings → Position reports*).
+  Symbol na mapie wybiera zestaw (pieszy, rower, samochód i inne pojazdy), także zmieniony w menu T-Echo.
+- **Odwrócone kolory** (białe na czarnym): menu *Settings → Inverted* albo konfigurator.
 - **Co ile ramek komentarz**: automatycznie (jak dotąd), w każdej ramce albo w co n-tej
   (menu *APRS Config → Advanced → Comment*).
 - **Keep GNSS powered** jest pamiętane po wyłączeniu i resecie.
@@ -164,7 +166,7 @@ T-Echo ma przycisk dotykowy na górze, przycisk w lewym dolnym rogu i reset w le
   kalibracji w konfiguratorze (potrzebny kompilator C, Python 3 i Node.js).
 - Obrazki ekranów: `cd test/screens && make && mkdir -p out/raw && ./render_screens out` (potrzebny zlib).
 
-Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x0E i 0x20–0x26) jest opisany w [README.md](README.md)
+Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x10 i 0x20–0x27) jest opisany w [README.md](README.md)
 i [src/settings.h](src/settings.h).
 
 ## Sprzęt i zastrzeżenie

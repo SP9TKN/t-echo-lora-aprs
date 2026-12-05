@@ -115,6 +115,49 @@ void beacon_config_encode(const beacon_config_t *cfg, uint8_t *data)
 }
 
 
+beacon_preset_t beacon_preset_for_symbol(char table, char symbol)
+{
+	if(table != '/') {
+		return BEACON_PRESET_NONE;
+	}
+
+	switch(symbol) {
+		case '[': return BEACON_PRESET_WALK;              // person on foot
+		case 'b': return BEACON_PRESET_BIKE;              // bicycle
+		case '<': case '>': case 'j': case 'v':           // motorcycle, car, jeep, van,
+		case 'k': case 'u': case 'U':                     // pickup truck, semi truck, bus
+			return BEACON_PRESET_CAR;
+		default:
+			return BEACON_PRESET_NONE;
+	}
+}
+
+
+void beacon_apply_preset(beacon_config_t *cfg, beacon_preset_t preset)
+{
+	//                                  slow rate, speed, fast rate, speed, min. dist., turn time, angle, slope
+	static const uint16_t P[3][8] = {
+		{120,  3, 60, 15,  50, 20, 12, 60}, // walking
+		{120,  5, 60, 40, 100, 15, 12, 60}, // bicycle
+		{120, 10, 60, 70, 100, 15, 10, 80}, // car
+	};
+
+	if(preset < BEACON_PRESET_WALK || preset > BEACON_PRESET_CAR) {
+		return;
+	}
+
+	const uint16_t *p = P[preset];
+	cfg->slow_rate_s    = p[0];
+	cfg->slow_speed_kmh = (uint8_t)p[1];
+	cfg->fast_rate_s    = p[2];
+	cfg->fast_speed_kmh = (uint8_t)p[3];
+	cfg->min_dist_m     = p[4];
+	cfg->turn_time_s    = (uint8_t)p[5];
+	cfg->turn_min_deg   = (uint8_t)p[6];
+	cfg->turn_slope     = (uint8_t)p[7];
+}
+
+
 uint32_t beacon_smart_interval_s(const beacon_config_t *cfg, float speed_kmh)
 {
 	if(speed_kmh <= cfg->slow_speed_kmh) {

@@ -24,6 +24,7 @@
 
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
 #include <math.h>
 
 #include "aprs.h"
@@ -44,6 +45,7 @@
 
 #define PROGMEM
 #include "fonts/Font_DIN1451Mittel_10.h"
+#include "fonts/Org_01.h"
 
 // all "extern" variables come from main.c
 
@@ -87,6 +89,18 @@ void display_set_units(uint8_t units)
 uint8_t display_get_units(void)
 {
 	return m_units;
+}
+
+static bool m_inverted = false;
+
+void display_set_inverted(bool inverted)
+{
+	m_inverted = inverted;
+}
+
+bool display_is_inverted(void)
+{
+	return m_inverted;
 }
 
 static bool imperial(void)
@@ -316,6 +330,39 @@ static void format_ring_radius(char *s, size_t len, uint16_t radius_100m)
 
 /* "Circles" screen: rings around the own position and the heard stations
  * (north up). The largest ring sets the scale. */
+/* filled ring between two radii, e.g. a dark tire */
+static void draw_ring(int16_t cx, int16_t cy, int16_t r_in, int16_t r_out)
+{
+	for(int16_t dy = -r_out; dy <= r_out; dy++) {
+		int16_t y = cy + dy;
+		if(y < 0 || y >= EPAPER_HEIGHT) {
+			continue;
+		}
+		int16_t xo = (int16_t)(sqrtf((float)(r_out * r_out - dy * dy)) + 0.5f);
+		if(dy <= -r_in || dy >= r_in) {
+			epaper_fb_fill_rect(cx - xo, y, cx + xo, y, EPAPER_COLOR_BLACK);
+		} else {
+			int16_t xi = (int16_t)(sqrtf((float)(r_in * r_in - dy * dy)) + 0.5f);
+			epaper_fb_fill_rect(cx - xo, y, cx - xi, y, EPAPER_COLOR_BLACK);
+			epaper_fb_fill_rect(cx + xi, y, cx + xo, y, EPAPER_COLOR_BLACK);
+		}
+	}
+}
+
+
+/* line w pixels thick, e.g. a dark frame tube */
+static void thick_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t w)
+{
+	for(int16_t ox = 0; ox < w; ox++) {
+		for(int16_t oy = 0; oy < w; oy++) {
+			int16_t dx = ox - w / 2, dy = oy - w / 2;
+			epaper_fb_move_to(x0 + dx, y0 + dy);
+			epaper_fb_line_to(x1 + dx, y1 + dy, EPAPER_COLOR_BLACK);
+		}
+	}
+}
+
+
 static void draw_circles_screen(uint8_t top)
 {
 	const circles_config_t *cfg = circles_get();
@@ -408,6 +455,9 @@ static void draw_circles_screen(uint8_t top)
 
 	uint64_t now = time_base_get();
 
+	// station labels in the smallest font
+	epaper_fb_set_font(&Org_01);
+
 	// newest stations first, so their labels win
 	for(uint8_t i = 0; i < stations_count(); i++) {
 		const station_t *st = stations_get(i);
@@ -423,6 +473,10 @@ static void draw_circles_screen(uint8_t top)
 		bool outside = rr > (float)r_area;
 		if(outside) {
 			rr = (float)r_area; // beyond the scale: hollow marker on the largest ring
+		} else if(rr < 12.0f) {
+			// a station right next to us (e.g. our own iGate) would hide under the own-position cross
+			// and get no label: move it out in its direction (north if it is at the same spot)
+			rr = 12.0f;
 		}
 
 		float fx = rr * sinf(dir);
@@ -440,15 +494,15 @@ static void draw_circles_screen(uint8_t top)
 			epaper_fb_fill_rect(x - 2, y - 2, x + 2, y + 3, EPAPER_COLOR_BLACK);
 		}
 
-		// label right of the marker, else left, above or below; skipped if all overlap something
-		// (box from 14 px above to 3 px below the text baseline)
+		// label above the marker, else right, left or below; skipped if all overlap something
+		// (glyphs of the small font: 5 px high, from 4 px above the baseline to the baseline)
 		int16_t w = epaper_fb_calc_text_width(st->call);
-		const int16_t baselines[4] = {y + 5, y + 5, y - 8, y + 19};
+		const int16_t baselines[4] = {y - 5, y + 2, y + 2, y + 9};
 		box_t candidates[4] = {
-			{x + 5,     y - 9,  x + 5 + w,     y + 8},
-			{x - 5 - w, y - 9,  x - 5,         y + 8},
-			{x - w / 2, y - 22, x - w / 2 + w, y - 5},
-			{x - w / 2, y + 5,  x - w / 2 + w, y + 22},
+			{x - w / 2, y - 10, x - w / 2 + w, y - 4},
+			{x + 4,     y - 3,  x + 4 + w,     y + 3},
+			{x - 4 - w, y - 3,  x - 4,         y + 3},
+			{x - w / 2, y + 4,  x - w / 2 + w, y + 10},
 		};
 
 		for(uint8_t c = 0; c < 4 && n_used < sizeof(used) / sizeof(used[0]); c++) {
@@ -469,6 +523,8 @@ static void draw_circles_screen(uint8_t top)
 			}
 		}
 	}
+
+	epaper_fb_set_font(&din1451m10pt7b);
 
 	epaper_fb_move_to(0, EPAPER_HEIGHT - 4);
 	epaper_fb_draw_string(speed_str, EPAPER_COLOR_BLACK);
@@ -795,62 +851,73 @@ void redraw_display(bool full_update)
 		switch(m_display_state)
 		{
 			case DISP_STATE_STARTUP:
-				// bicycle frame
-				epaper_fb_move_to( 65, 114);
-				epaper_fb_line_to( 96, 114, EPAPER_COLOR_BLACK);
-				epaper_fb_line_to(127,  88, EPAPER_COLOR_BLACK);
-				epaper_fb_line_to(125,  84, EPAPER_COLOR_BLACK);
-				epaper_fb_line_to( 81,  84, EPAPER_COLOR_BLACK);
-				epaper_fb_line_to( 65, 114, EPAPER_COLOR_BLACK);
+				{
+					// kick scooter (Yedoo Wolfer style), riding to the right, standing on the name of the squad
+					const int16_t wy = 86; // height of the axles
 
-				epaper_fb_move_to( 79,  88);
-				epaper_fb_line_to( 55,  88, EPAPER_COLOR_BLACK);
-				epaper_fb_line_to( 65, 114, EPAPER_COLOR_BLACK);
+					// wheels: dark tires, hubs and 12 spokes
+					draw_ring( 58, wy, 17, 21);
+					draw_ring(142, wy, 17, 21);
+					for(uint8_t k = 0; k < 12; k++) {
+						float ang = (15.0f + 30.0f * k) * (3.14159265f / 180.0f);
+						float c = cosf(ang), sn = sinf(ang);
+						int16_t x0 = (int16_t)(3.0f * c + (c >= 0.0f ? 0.5f : -0.5f));
+						int16_t y0 = (int16_t)(3.0f * sn + (sn >= 0.0f ? 0.5f : -0.5f));
+						int16_t x1 = (int16_t)(16.0f * c + (c >= 0.0f ? 0.5f : -0.5f));
+						int16_t y1 = (int16_t)(16.0f * sn + (sn >= 0.0f ? 0.5f : -0.5f));
+						epaper_fb_move_to( 58 + x0, wy + y0);
+						epaper_fb_line_to( 58 + x1, wy + y1, EPAPER_COLOR_BLACK);
+						epaper_fb_move_to(142 + x0, wy + y0);
+						epaper_fb_line_to(142 + x1, wy + y1, EPAPER_COLOR_BLACK);
+					}
+					epaper_fb_fill_rect( 56, wy - 2,  60, wy + 2, EPAPER_COLOR_BLACK);
+					epaper_fb_fill_rect(140, wy - 2, 144, wy + 2, EPAPER_COLOR_BLACK);
 
-				// seat post
-				epaper_fb_move_to( 96, 114);
-				epaper_fb_line_to( 80,  76, EPAPER_COLOR_BLACK);
+					// dark frame: rear stays, low deck, tube up to the head tube, fork, stem and handlebar
+					thick_line( 58, wy,      85, wy +  8, 2);
+					thick_line( 58, wy,      85, wy + 11, 2);
+					epaper_fb_fill_rect( 84, wy + 7, 116, wy + 11, EPAPER_COLOR_BLACK);
+					thick_line(115, wy +  9, 118, wy -  5, 3);
+					thick_line(118, wy -  5, 121, wy - 17, 3);
+					thick_line(121, wy - 17, 130, wy - 32, 3);
+					thick_line(131, wy - 30, 127, wy - 43, 3);
+					thick_line(142, wy,     131, wy - 30, 2);
+					thick_line(128, wy - 42, 125, wy - 56, 2);
+					thick_line(117, wy - 57, 133, wy - 56, 2);
+					epaper_fb_fill_rect(115, wy - 59, 121, wy - 56, EPAPER_COLOR_BLACK);
 
-				// seat
-				epaper_fb_move_to( 72,  73);
-				epaper_fb_line_to( 90,  73, EPAPER_COLOR_BLACK);
-				epaper_fb_move_to( 74,  74);
-				epaper_fb_line_to( 87,  74, EPAPER_COLOR_BLACK);
-				epaper_fb_move_to( 77,  75);
-				epaper_fb_line_to( 82,  75, EPAPER_COLOR_BLACK);
+					// the name of the squad: the tires end 1 px above the capitals
+					epaper_fb_set_font(&din1451m10pt7b);
+					const char *squad = "HulajDzikSquad";
+					epaper_fb_move_to(100 - epaper_fb_calc_text_width(squad) / 2, wy + 35);
+					epaper_fb_draw_string(squad, EPAPER_COLOR_BLACK);
+				}
 
-				// handlebar
-				epaper_fb_move_to(117,  72);
-				epaper_fb_line_to(130,  72, EPAPER_COLOR_BLACK);
-				epaper_fb_move_to(128,  72);
-				epaper_fb_line_to(124,  78, EPAPER_COLOR_BLACK);
-				epaper_fb_line_to(137, 114, EPAPER_COLOR_BLACK);
-
-				// front wheel
-				epaper_fb_circle(20, EPAPER_COLOR_BLACK);
-
-				// rear wheel
-				epaper_fb_move_to( 65, 114);
-				epaper_fb_circle(20, EPAPER_COLOR_BLACK);
-
-				// Antenna mast
-				epaper_fb_move_to( 55,  88);
-				epaper_fb_line_to( 55,  38, EPAPER_COLOR_BLACK);
-				epaper_fb_move_to( 50,  38);
-				epaper_fb_line_to( 55,  43, EPAPER_COLOR_BLACK);
-				epaper_fb_line_to( 60,  38, EPAPER_COLOR_BLACK);
-
-				// waves
-				epaper_fb_move_to( 55,  38);
-				epaper_fb_circle(10, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
-				epaper_fb_circle(20, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
-				epaper_fb_circle(30, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
-
-				epaper_fb_set_font(&din1451m10pt7b);
-				epaper_fb_move_to(0, 170);
-				epaper_fb_draw_string("Lora-APRS by DL5TKL", EPAPER_COLOR_BLACK);
-				epaper_fb_move_to(0, 190);
-				epaper_fb_draw_string(VERSION, EPAPER_COLOR_BLACK);
+				{
+					// author, then the version with the callsign of the fork in capitals, split like in Info:
+					// "v1.2-SP9TKN" and the build "261205-1910" (one line was wider than the screen)
+					char ver[sizeof(VERSION)];
+					memcpy(ver, VERSION, sizeof(ver));
+					char *cs = strstr(ver, "sp9tkn");
+					const char *build = NULL;
+					if(cs) {
+						for(uint8_t i = 0; i < 6; i++) {
+							cs[i] = (char)toupper((unsigned char)cs[i]);
+						}
+						if(cs[6] == '-') {
+							cs[6] = '\0';
+							build = cs + 7;
+						}
+					}
+					epaper_fb_move_to(0, build ? 154 : 174);
+					epaper_fb_draw_string("Lora-APRS by DL5TKL", EPAPER_COLOR_BLACK);
+					epaper_fb_move_to(0, build ? 174 : 194);
+					epaper_fb_draw_string(ver, EPAPER_COLOR_BLACK);
+					if(build) {
+						epaper_fb_move_to(0, 194);
+						epaper_fb_draw_string(build, EPAPER_COLOR_BLACK);
+					}
+				}
 				break;
 
 			case DISP_STATE_PASSKEY:
@@ -1387,6 +1454,11 @@ void redraw_display(bool full_update)
 				epaper_fb_draw_string("BUG! Please report!", EPAPER_COLOR_BLACK);
 				break;
 		}
+	}
+
+	// inverted colors: the whole picture at once; a cleared screen (e.g. after shutdown) stays white
+	if(m_inverted && m_display_state != DISP_STATE_CLEAR) {
+		epaper_fb_invert();
 	}
 
 	epaper_update(full_update);

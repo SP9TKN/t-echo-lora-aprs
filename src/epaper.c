@@ -487,6 +487,14 @@ void epaper_fb_clear(uint8_t color)
 }
 
 
+void epaper_fb_invert(void)
+{
+	for(uint32_t i = 0; i < FRAMEBUFFER_SIZE_BYTES; i++) {
+		m_frame_buffer[i] ^= 0xFF;
+	}
+}
+
+
 void epaper_fb_set_pixel(uint8_t x, uint8_t y, uint8_t color)
 {
 	if(x >= EPAPER_WIDTH || y >= EPAPER_HEIGHT) {

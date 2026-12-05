@@ -82,6 +82,7 @@ enum gnss_utils_config_entry_ids_t {
 	GNSS_UTILS_ENTRY_IDX_TIMEZONE          = 3,
 	GNSS_UTILS_ENTRY_IDX_UNITS             = 4,
 	GNSS_UTILS_ENTRY_IDX_BLUETOOTH         = 5,
+	GNSS_UTILS_ENTRY_IDX_INVERT            = 6,
 
 	GNSS_UTILS_ENTRY_COUNT
 };
@@ -356,6 +357,9 @@ static void menusystem_update_values(void)
 
 	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH]);
 	strncpy(entry->value, m_ble_enabled ? "on" : "off", sizeof(entry->value));
+
+	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT]);
+	strncpy(entry->value, display_is_inverted() ? "on" : "off", sizeof(entry->value));
 
 }
 
@@ -688,6 +692,11 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 			m_callback(m_ble_enabled ? MENUSYSTEM_EVT_BLE_DISABLE : MENUSYSTEM_EVT_BLE_ENABLE, NULL);
 			menusystem_update_values();
 			break;
+
+		case GNSS_UTILS_ENTRY_IDX_INVERT:
+			m_callback(display_is_inverted() ? MENUSYSTEM_EVT_INVERT_DISABLE : MENUSYSTEM_EVT_INVERT_ENABLE, NULL);
+			menusystem_update_values();
+			break;
 	}
 }
 
@@ -917,6 +926,10 @@ void menusystem_init(menusystem_callback_t callback)
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].handler = menu_handler_gnss_utils;
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].text = "Bluetooth";
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].value[0] = '\0';
+
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].handler = menu_handler_gnss_utils;
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].text = "Inverted";
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].value[0] = '\0';
 
 	m_active_menu = NULL;
 }

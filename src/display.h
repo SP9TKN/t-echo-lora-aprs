@@ -54,6 +54,10 @@ void redraw_display(bool full_update);
 #define DISPLAY_UNITS_IMPERIAL  1  // ft, mi, mph, degF, inHg
 
 void display_set_units(uint8_t units);
+
+/**@brief Inverted colors: white on black (every screen except the cleared one). */
+void display_set_inverted(bool inverted);
+bool display_is_inverted(void);
 uint8_t display_get_units(void);
 
 #endif // DISPLAY_H

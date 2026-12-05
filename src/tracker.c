@@ -23,6 +23,7 @@
  */
 
 #include <math.h>
+#include <string.h>
 
 #include <app_timer.h>
 
@@ -43,6 +44,7 @@ NRF_LOG_MODULE_REGISTER();
 // when a position report is due: see beacon.h (standard rules, SmartBeaconing
 // or a fixed interval, set with SETTINGS_ID_BEACONING)
 static beacon_config_t m_beacon_cfg;
+static bool            m_beacon_cfg_set = false; // the stored setting may be loaded before tracker_init()
 static beacon_state_t  m_beacon;
 
 static uint64_t m_last_tx_time = 0;
@@ -56,7 +58,9 @@ static tracker_callback m_callback;
 ret_code_t tracker_init(tracker_callback callback)
 {
 	m_callback = callback;
-	beacon_config_default(&m_beacon_cfg);
+	if(!m_beacon_cfg_set) {
+		beacon_config_default(&m_beacon_cfg);
+	}
 
 	return NRF_SUCCESS;
 }
@@ -71,8 +75,35 @@ bool tracker_set_beaconing(const uint8_t *data, size_t len)
 	}
 
 	m_beacon_cfg = cfg;
+	m_beacon_cfg_set = true;
 	NRF_LOG_INFO("beaconing: mode %d, weather every %d min", cfg.mode, cfg.wx_interval_min);
 	return true;
+}
+
+
+bool tracker_beaconing_follow_symbol(char table, char symbol)
+{
+	beacon_preset_t preset = beacon_preset_for_symbol(table, symbol);
+	if(preset == BEACON_PRESET_NONE) {
+		return false;
+	}
+
+	uint8_t before[BEACON_CONFIG_LEN], after[BEACON_CONFIG_LEN];
+	beacon_config_encode(&m_beacon_cfg, before);
+	beacon_apply_preset(&m_beacon_cfg, preset);
+	beacon_config_encode(&m_beacon_cfg, after);
+
+	NRF_LOG_INFO("beaconing: preset %d for symbol %c%c", preset, table, symbol);
+	return memcmp(before, after, sizeof(before)) != 0;
+}
+
+
+void tracker_get_beaconing(uint8_t *data)
+{
+	if(!m_beacon_cfg_set && !m_callback) {
+		beacon_config_default(&m_beacon_cfg); // before tracker_init()
+	}
+	beacon_config_encode(&m_beacon_cfg, data);
 }
 
 

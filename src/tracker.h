@@ -58,6 +58,14 @@ void tracker_force_tx(void);
  */
 void tracker_beacon_now(void);
 
+/**@brief The map symbol selects the SmartBeaconing preset (see beacon_preset_for_symbol()).
+ * @returns true if the setting changed and has to be stored (tracker_get_beaconing()).
+ */
+bool tracker_beaconing_follow_symbol(char table, char symbol);
+
+/**@brief The current setting SETTINGS_ID_BEACONING (BEACON_CONFIG_LEN bytes). */
+void tracker_get_beaconing(uint8_t *data);
+
 /**@brief Set when position reports are sent (SETTINGS_ID_BEACONING, see beacon.h).
  * @returns false if the setting is invalid (the previous one stays).
  */

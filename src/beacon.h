@@ -111,6 +111,21 @@ typedef enum {
 	BEACON_FIXED,       // fixed interval
 } beacon_reason_t;
 
+/** SmartBeaconing presets (after the CA2RXU LoRa APRS tracker; turn reports at least 15 s apart). */
+typedef enum {
+	BEACON_PRESET_NONE = -1,
+	BEACON_PRESET_WALK = 0,
+	BEACON_PRESET_BIKE = 1,
+	BEACON_PRESET_CAR  = 2,
+} beacon_preset_t;
+
+/** The preset that belongs to an APRS symbol: person on foot = walking, bicycle = bicycle,
+ * motorcycle, car, jeep, van, trucks and bus = car; any other symbol: none. */
+beacon_preset_t beacon_preset_for_symbol(char table, char symbol);
+
+/** Set the SmartBeaconing values of a preset (mode, standing, fixed and weather intervals stay). */
+void beacon_apply_preset(beacon_config_t *cfg, beacon_preset_t preset);
+
 /** Defaults: standard mode; the SmartBeaconing values of a bicycle. */
 void beacon_config_default(beacon_config_t *cfg);
 

@@ -268,6 +268,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
       <label class="f"><span>Units</span><select id="units"><option value="0">Metric: m, km, km/h, °C, hPa</option><option value="1">Imperial: ft, mi, mph, °F, inHg</option></select></label>
     </div>
     <p class="hint" id="unitsHint"></p>
+    <label class="c" id="dInvWrap"><input type="checkbox" id="dInv"><span>Inverted colors<small>white on black; also in the T-Echo menu: Settings → Inverted</small></span></label>
   </fieldset>
 
   <fieldset class="card" id="circCard"><legend>Circles screen</legend>
@@ -470,10 +471,10 @@ const DEMO=location.hash.startsWith('#demo'), SELFTEST=location.hash==='#demo-te
 const SVC='00000001-b493-bb5d-2a6a-4682945c9e00';
 const U=n=>`0000${n}-b493-bb5d-2a6a-4682945c9e00`;
 const CH={call:U('0101'),cmt:U('0102'),sym:U('0103'),sel:U('0110'),rd:U('0111')};
-const ID={call:1,sym:2,cmt:3,pwr:4,flags:5,lastsym:6,freq:7,mod:8,cal:9,tz:10,cint:11,circ:12,units:13,beacon:15,live:0x20,msgs:0x21,send:0x22,rx:0x23,ver:0x24,boot:0x25,setTime:0x26,beaconNow:0x27};
+const ID={call:1,sym:2,cmt:3,pwr:4,flags:5,lastsym:6,freq:7,mod:8,cal:9,tz:10,cint:11,circ:12,units:13,beacon:15,invert:16,live:0x20,msgs:0x21,send:0x22,rx:0x23,ver:0x24,boot:0x25,setTime:0x26,beaconNow:0x27};
 const NAMES={1:'callsign',2:'symbol',3:'comment',4:'power',5:'packet options',6:'symbol',7:'frequency',8:'modulation',9:'calibration table',10:'time zone',11:'comment interval',12:'circles screen',13:'units'};
 const CAP={tz:1,gnss:2,cint:4,heat:8,msg:16,circ:32,units:64,fw:128}; // byte 1 of the live readout (0x20): what the firmware supports
-const CAP2={beacon:1,applyNow:2,beaconNow:4}; // byte 32 of the live readout: position report settings; power, packet options and an empty comment work without a reset
+const CAP2={beacon:1,applyNow:2,beaconNow:4,invert:8}; // byte 32 of the live readout: position report settings; power, packet options and an empty comment work without a reset
 // position reports (setting 0x0F, src/beacon.h); presets after the SmartBeaconing of the CA2RXU LoRa APRS tracker
 const BCN_DEF={mode:0,slowRate:120,slowSpeed:5,fastRate:60,fastSpeed:40,minDist:100,turnTime:15,turnMin:12,turnSlope:60,standing:15,fixed:300,wx:5};
 const BCN_PRESETS=[
@@ -504,6 +505,10 @@ function beaconCheck(b){ // [message, field]: the limits of beacon_config_decode
 }
 const beaconErr=b=>beaconCheck(b)[0];
 const BCN_SMART=['slowRate','slowSpeed','fastRate','fastSpeed','minDist','turnTime','turnMin','turnSlope','standing'];
+// the map symbol selects the SmartBeaconing preset, as in the firmware (beacon_preset_for_symbol())
+function presetForSymbol(sym){if(!sym||sym.length<2||sym[0]!=='/')return null;if(sym[1]==='[')return 'walk';if(sym[1]==='b')return 'bike';return '<>jvkuU'.includes(sym[1])?'car':null;}
+function applyBeaconPreset(id){const p=BCN_PRESETS.find(x=>x.id===id);if(!p)return false;
+  for(const k of ['slowRate','slowSpeed','fastRate','fastSpeed','minDist','turnTime','turnMin','turnSlope'])$('#'+BCN_INPUT[k]).value=String(p[k]);return true;}
 function smartRate(b,v){if(v<=b.slowSpeed)return b.slowRate;if(v>=b.fastSpeed)return b.fastRate;return Math.round(Math.min(b.slowRate,b.fastRate*b.fastSpeed/v));}
 const cap2OK=bit=>!(S.dev&&S.dev.auth)||!!(S.caps2&bit);
 const REPO='SP9TKN/t-echo-lora-aprs';
@@ -648,7 +653,7 @@ function progEnd(ok,text){
   $('#progFill').style.width='100%';$('#progTxt').textContent=text;PR.trail.push((ok?'ok: ':'error: ')+text);
   PR.hide=setTimeout(()=>{el.hidden=true;},ok?2000:8000);
 }
-const READ_STEPS=17;
+const READ_STEPS=18;
 
 /* ---------- Bluetooth ---------- */
 const S={device:null,ch:{},notif:false,dev:null,caps:0,calOK:false,calDev:null,hist:[],live:null,busy:false,connecting:false};
@@ -727,7 +732,7 @@ async function readAll(steps){
     d.auth=false;log('Radio settings not read: '+e.message);
     msg('Read the callsign, comment and symbol, but not the radio settings.'+(authTip(e)||' '+e.message),'warn');
   }
-  S.caps=0;S.caps2=0;d.tz=null;d.cint=null;d.circ=null;d.units=null;d.version=null;d.bcn=null;
+  S.caps=0;S.caps2=0;d.tz=null;d.cint=null;d.circ=null;d.units=null;d.version=null;d.bcn=null;d.inv=null;
   if(d.auth){
     st('Reading the sensor and firmware features');
     const live=await selRead(ID.live);S.calOK=!!live;S.caps=live&&live.length>1?live[1]:0;S.caps2=live&&live.length>32?live[32]:0;
@@ -736,6 +741,7 @@ async function readAll(steps){
     st('Reading the comment interval');if(S.caps&CAP.cint){const ci=await selRead(ID.cint);d.cint=ci?ci[0]:0;} // nothing stored = automatic
     st('Reading the circles screen');if(S.caps&CAP.circ) d.circ=decCirc(await selRead(ID.circ)); // nothing stored = 25 km
     st('Reading the units');if(S.caps&CAP.units){const un=await selRead(ID.units);d.units=un?un[0]:0;} // nothing stored = metric
+    st('Reading the display colors');if(S.caps2&CAP2.invert){const iv=await selRead(ID.invert);d.inv=iv?iv[0]:0;} // nothing stored = normal
     st('Reading the position reports');if(S.caps2&CAP2.beacon){const bc=await selRead(ID.beacon);d.bcn=decBeacon(bc)||{...BCN_DEF};} // nothing stored = standard
     st('Reading the firmware version');if(S.caps&CAP.fw){const v=await selRead(ID.ver);d.version=v?dec(v):null;}
     // the T-Echo takes the time of this device while it has no GNSS time yet (clock, times of messages)
@@ -780,7 +786,7 @@ function tzVal(){const v=$('#tz').value;if(v!=='own'){const [o,r]=v.split(',').m
 const capOK=bit=>!(S.dev&&S.dev.auth)||!!(S.caps&bit);
 function formState(){
   const base=$('#call').value.trim().toUpperCase(), ssid=$('#ssid').value;
-  return {base,callFull:base+(ssid?'-'+ssid:''),cmt:cleanCmt($('#cmt').value),sym:symVal(),pwr:+$('#pwr').value,freq:freqHz(),mod:modVal(),flags:flagsVal(S.dev&&S.dev.auth?S.dev.flags:DEF.flags),tz:tzVal(),cint:+$('#cint').value,circ:circVal(),units:+$('#units').value,bcn:beaconVal()};
+  return {base,callFull:base+(ssid?'-'+ssid:''),cmt:cleanCmt($('#cmt').value),sym:symVal(),pwr:+$('#pwr').value,freq:freqHz(),mod:modVal(),flags:flagsVal(S.dev&&S.dev.auth?S.dev.flags:DEF.flags),tz:tzVal(),cint:+$('#cint').value,circ:circVal(),units:+$('#units').value,bcn:beaconVal(),inv:$('#dInv').checked?1:0};
 }
 const tzEq=(a,b)=>!!a&&!!b&&a.off===b.off&&a.rule===b.rule;
 function setTz(z){
@@ -804,7 +810,7 @@ function fillForm(d){
     for(const k in FLAGBITS)$('#'+k).checked=!!(d.flags&FLAGBITS[k]);
     $('#digi').value=(d.flags&256)?((d.flags&512)?'3':'1'):'0';
   }
-  setTz(d.tz);setCint(d.cint);setCirc(d.circ);if(d.units!=null)$('#units').value=String(d.units);setBeacon(d.bcn);
+  setTz(d.tz);setCint(d.cint);setCirc(d.circ);if(d.units!=null)$('#units').value=String(d.units);setBeacon(d.bcn);if(d.inv!=null)$('#dInv').checked=!!d.inv;
   onFormInput();
 }
 function detectPreset(){
@@ -867,6 +873,7 @@ function renderCaps(f){
   $('#unitsHint').textContent=okU?'For everything the T-Echo shows: GNSS, speed, distances, weather, Circles. APRS packets always use the APRS units. Takes effect immediately. Also in the T-Echo menu: Settings → Units (newer firmware).':'This firmware always shows metric units.';
   $('#circAge').disabled=!okCi;$('#circAge').classList.toggle('bad',!!ce&&/minutes/.test(ce));
   renderBeacon(f.bcn);
+  const okI=cap2OK(CAP2.invert);$('#dInv').disabled=!okI;$('#dInvWrap').classList.toggle('off',!okI);$('#dInvWrap').title=okI?'':'This firmware has no inverted colors.';
   $('#circHint').textContent=!okCi?'This firmware has no Circles screen.':(ce||'Your position in the middle, north up; the largest ring sets the scale. Stations the T-Echo heard (receiver on) are shown with their callsign, those beyond the scale at the edge. 0 minutes = all stations. Takes effect immediately.');
 }
 function renderBeacon(b){
@@ -884,7 +891,8 @@ function renderBeacon(b){
   else{const v=30,ang=Math.round(b.turnMin+b.turnSlope/v);
     h=`Every ${b.slowRate} s at or below ${b.slowSpeed} km/h, every ${b.fastRate} s at or above ${b.fastSpeed} km/h, in between less often the slower you go (at ${v} km/h every ${smartRate(b,v)} s). `+
       `A turn sends a report when the heading changes by more than ${b.turnMin}° + ${b.turnSlope} / speed (${ang}° at ${v} km/h), at most every ${b.turnTime} s. `+
-      `Reports only after ${b.minDist} m from the last one; standing still: ${b.standing?'every '+b.standing+' min':'no reports'}.`;}
+      `Reports only after ${b.minDist} m from the last one; standing still: ${b.standing?'every '+b.standing+' min':'no reports'}. `+
+      'The map symbol selects the preset: person on foot = Walking, bicycle = Bicycle, car, motorcycle, jeep, van, trucks or bus = Car, also when the symbol is changed on the T-Echo.';}
   if(ok&&!be) h+=` Weather report every ${b.wx} min (with the BME280 and “Weather report” on). The first fix after switching the tracker on is sent at once, and two transmissions are at least 15 s apart. Takes effect immediately.`;
   $('#bHint').textContent=h;
 }
@@ -911,6 +919,7 @@ function markChanged(){
     if(d.cint!=null)mark('#cint',f.cint!==d.cint);
     if(d.circ){const ch=!circEq(f.circ,d.circ);for(let i=1;i<=4;i++)mark('#ring'+i,ch);mark('#circAge',ch);}
     if(d.units!=null)mark('#units',f.units!==d.units);
+    if(d.inv!=null)mark('#dInv',f.inv!==d.inv);
     if(d.bcn){mark('#bMode',f.bcn.mode!==d.bcn.mode);for(const k in BCN_INPUT)mark('#'+BCN_INPUT[k],f.bcn[k]!==d.bcn[k]);}}
 }
 async function saveSettings(){
@@ -926,6 +935,7 @@ async function saveSettings(){
   if(unk||f.flags!==d.flags){jobs.push(['packet options',()=>writeSetting(ID.flags,le32(f.flags))]);later('packet options');}
   if(unk||f.freq!==d.freq){jobs.push(['frequency',()=>writeSetting(ID.freq,le32(f.freq))]);later('frequency');}
   if(unk||!eqArr(f.mod,d.mod)){jobs.push(['modulation',()=>writeSetting(ID.mod,new Uint8Array(f.mod))]);later('modulation');}
+  if(d.inv!=null&&f.inv!==d.inv) jobs.push(['inverted colors',()=>writeSetting(ID.invert,new Uint8Array([f.inv]))]); // works immediately
   if(d.bcn&&!beaconEq(f.bcn,d.bcn)) jobs.push(['position reports',()=>writeSetting(ID.beacon,encBeacon(f.bcn))]); // works immediately
   if(d.tz&&f.tz&&!tzEq(f.tz,d.tz)) jobs.push(['time zone',()=>writeSetting(ID.tz,encTz(f.tz))]); // works immediately
   if(d.cint!=null&&f.cint!==d.cint) jobs.push(['comment interval',()=>writeSetting(ID.cint,new Uint8Array([f.cint]))]); // works immediately
@@ -939,7 +949,7 @@ async function saveSettings(){
     progStep('Checking what the T-Echo stored');
     let ok=false;
     for(let i=0;i<4&&!ok;i++){await sleep(300);await gq(()=>readAll(false));const e=S.dev;
-      ok=e.callFull===f.callFull&&e.cmt===f.cmt&&e.sym===f.sym&&(!e.auth||(e.pwr===f.pwr&&e.flags===f.flags&&e.freq===f.freq&&eqArr(e.mod,f.mod)&&(!e.tz||tzEq(e.tz,f.tz))&&(e.cint==null||e.cint===f.cint)&&(!e.circ||circEq(e.circ,f.circ))&&(e.bcn==null||beaconEq(e.bcn,f.bcn))&&(e.units==null||e.units===f.units)));}
+      ok=e.callFull===f.callFull&&e.cmt===f.cmt&&e.sym===f.sym&&(!e.auth||(e.pwr===f.pwr&&e.flags===f.flags&&e.freq===f.freq&&eqArr(e.mod,f.mod)&&(!e.tz||tzEq(e.tz,f.tz))&&(e.cint==null||e.cint===f.cint)&&(!e.circ||circEq(e.circ,f.circ))&&(e.bcn==null||beaconEq(e.bcn,f.bcn))&&(e.inv==null||e.inv===f.inv)&&(e.units==null||e.units===f.units)));}
     if(!ok) throw new Error('after saving, the T-Echo returns different values than sent');
     if(reset.length) msg(`Saved and verified. Press reset on the T-Echo (top left button), this firmware applies only after a reset: ${[...new Set(reset)].join(', ')}.`,'warn');
     else msg(`Saved and verified: ${jobs.map(j=>j[0]).join(', ')}. Everything takes effect immediately, no reset needed.`,'ok');
@@ -1377,6 +1387,7 @@ const ro=new ResizeObserver(()=>{drawCharts();drawSpark();});ro.observe($('#figT
 /* ---------- files ---------- */
 function profileObj(){const f=formState();return {format:'t-echo-lora-aprs-profile',version:1,callsign:f.base,ssid:$('#ssid').value,comment:f.cmt,symbol:f.sym,power:f.pwr,frequency_hz:f.freq,modulation:f.mod,flags:f.flags,
   timezone:f.tz?{offset_min:f.tz.off,eu_dst:f.tz.rule===1}:undefined,comment_every_n:f.cint,units:f.units===1?'imperial':'metric',circles:circErr(f.circ)?undefined:{rings_km:f.circ.rings,max_age_min:f.circ.age},
+  inverted:f.inv===1,
   position_reports:beaconErr(f.bcn)?undefined:{mode:['standard','smart','fixed'][f.bcn.mode],slow_rate_s:f.bcn.slowRate,slow_speed_kmh:f.bcn.slowSpeed,fast_rate_s:f.bcn.fastRate,fast_speed_kmh:f.bcn.fastSpeed,
     min_distance_m:f.bcn.minDist,turn_time_s:f.bcn.turnTime,turn_min_deg:f.bcn.turnMin,turn_slope:f.bcn.turnSlope,standing_min:f.bcn.standing,fixed_interval_s:f.bcn.fixed,weather_min:f.bcn.wx}};}
 function loadProfile(o){
@@ -1388,7 +1399,7 @@ function loadProfile(o){
   const cc=o.circles&&Array.isArray(o.circles.rings_km)?{rings:o.circles.rings_km,age:o.circles.max_age_min??60}:undefined;
   const pr=o.position_reports,bc=pr&&typeof pr==='object'?{mode:Math.max(0,['standard','smart','fixed'].indexOf(pr.mode)),slowRate:pr.slow_rate_s,slowSpeed:pr.slow_speed_kmh,fastRate:pr.fast_rate_s,fastSpeed:pr.fast_speed_kmh,
     minDist:pr.min_distance_m,turnTime:pr.turn_time_s,turnMin:pr.turn_min_deg,turnSlope:pr.turn_slope,standing:pr.standing_min,fixed:pr.fixed_interval_s,wx:pr.weather_min}:undefined;
-  fillForm({callFull:o.callsign+(o.ssid?'-'+o.ssid:''),cmt:o.comment,sym:o.symbol,pwr:o.power,freq:o.frequency_hz,mod:o.modulation,flags:o.flags,tz:z,cint:ci,circ:cc,units:o.units==='imperial'?1:(o.units==='metric'?0:undefined),bcn:bc&&!beaconErr(bc)?bc:undefined,auth:true});
+  fillForm({callFull:o.callsign+(o.ssid?'-'+o.ssid:''),cmt:o.comment,sym:o.symbol,pwr:o.power,freq:o.frequency_hz,mod:o.modulation,flags:o.flags,tz:z,cint:ci,circ:cc,units:o.units==='imperial'?1:(o.units==='metric'?0:undefined),bcn:bc&&!beaconErr(bc)?bc:undefined,inv:typeof o.inverted==='boolean'?(o.inverted?1:0):undefined,auth:true});
   msg('Profile loaded. Check the fields and click “Save to T-Echo”.','ok');
 }
 function loadCalFile(text){
@@ -1436,8 +1447,9 @@ $('#cDew').addEventListener('change',()=>{recalcDew();saveDraft();renderTable();
 $('#cHeat').addEventListener('change',()=>{renderCalCaps();saveDraft();renderLive();});
 $('#cTau').addEventListener('input',()=>{renderCalCaps();saveDraft();});
 $('#bPresets').innerHTML=BCN_PRESETS.map(p=>`<button class="btn ghost" type="button" data-bp="${p.id}" aria-pressed="false">${p.name}</button>`).join('');
-$('#bPresets').addEventListener('click',e=>{const p=BCN_PRESETS.find(x=>x.id===e.target.dataset.bp);if(!p)return;
-  for(const k of ['slowRate','slowSpeed','fastRate','fastSpeed','minDist','turnTime','turnMin','turnSlope'])$('#'+BCN_INPUT[k]).value=String(p[k]);onFormInput();});
+$('#bPresets').addEventListener('click',e=>{if(applyBeaconPreset(e.target.dataset.bp))onFormInput();});
+// a new map symbol (person on foot, bicycle, vehicles) brings its SmartBeaconing preset, like on the T-Echo
+for(const [sel,ev] of [['#sym','change'],['#symOwn','input']])$(sel).addEventListener(ev,()=>{if(applyBeaconPreset(presetForSymbol(symVal())))onFormInput();});
 $('#tab-ust').addEventListener('input',onFormInput);$('#tab-ust').addEventListener('change',onFormInput);
 $('#call').addEventListener('input',e=>{const el=e.target,p=el.selectionStart;el.value=el.value.toUpperCase().replace(/[^A-Z0-9]/g,'');el.setSelectionRange(p,p);});
 $('#presets').addEventListener('change',e=>{if(e.target.name==='preset'&&e.target.value!=='own')applyPreset(e.target.value);});
@@ -1480,8 +1492,8 @@ if(SELFTEST) selfTest();
 /* ---------- demo mode: simulated T-Echo following the firmware logic ---------- */
 function installMock(){
   const enc=s=>new TextEncoder().encode(s), M={flash:new Map(),call:'N0CALL-7',cmt:'demo',sym:'/>',rd:new Uint8Array([0]),last:0,notif:false,t0:performance.now(),writes:0,fixedLevel:null};
-  window.__mock=M;M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;M.caps2=CAP2.beacon|CAP2.applyNow|CAP2.beaconNow;M.tracker=true;M.beacons=0;M.msgs=[];M.boot=false;M.version='v1.2-sp9tkn-261201-1200';M.changes=0;M.rx=false;M.seq=0;
-  const LMIN={1:3,2:2,3:0,4:1,5:4,6:2,7:4,8:4,9:4,10:4,11:1,12:12,13:1,15:17},LMAX={1:12,2:2,3:64,4:1,5:4,6:2,7:4,8:4,9:132,10:4,11:1,12:12,13:1,15:20};
+  window.__mock=M;M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;M.caps2=CAP2.beacon|CAP2.applyNow|CAP2.beaconNow|CAP2.invert;M.tracker=true;M.beacons=0;M.msgs=[];M.boot=false;M.version='v1.2-sp9tkn-261201-1200';M.changes=0;M.rx=false;M.seq=0;
+  const LMIN={1:3,2:2,3:0,4:1,5:4,6:2,7:4,8:4,9:4,10:4,11:1,12:12,13:1,15:17,16:1},LMAX={1:12,2:2,3:64,4:1,5:4,6:2,7:4,8:4,9:132,10:4,11:1,12:12,13:1,15:20,16:1};
   const put=(id,b)=>{const now=performance.now();if(now-M.last<25)return false;M.last=now;M.writes++;const o=new Uint8Array(Math.ceil(b.length/4)*4).fill(0xA5);o.set(b);M.flash.set(id,o);return true;};
   put(1,enc('N0CALL-7\0'));M.last=0;put(3,enc('demo\0'));M.last=0;put(2,enc('/>'));M.last=0;
   const rdL=[];
@@ -1497,6 +1509,7 @@ function installMock(){
     if(id===12){if(d.length!==12||d[0]<1||d[0]>4)return false;const dv=new DataView(d.buffer,d.byteOffset,12);let prev=0;for(let i=0;i<4;i++){const r=dv.getUint16(4+2*i,true);if(i<d[0]){if(r<1||r>10000||r<=prev)return false;prev=r;}else if(r)return false;}return true;}
     if(id===13)return d.length===1&&d[0]<=1;
     if(id===15){const b=decBeacon(d);return !!b&&b.mode<=2&&!beaconErr(b);}
+    if(id===16)return d.length===1&&d[0]<=1;
     return true;};
   const msgSummary=()=>{const b=new Uint8Array(8),dv=new DataView(b.buffer);b[0]=M.msgs.length;b[1]=M.msgs.filter(m=>m.dir===1&&m.state===1).length;dv.setUint32(2,M.changes,true);b[6]=(M.rx?1:0)|4;return b;};
   const msgEnc=i=>{M.reads=(M.reads||0)+1;const m=M.msgs[i];if(!m)return null;const e=new TextEncoder(),parts=[m.peer,m.msgno,m.text].map(x=>e.encode(x+'\0')),len=14+parts.reduce((a,x)=>a+x.length,0),b=new Uint8Array(len),dv=new DataView(b.buffer);
@@ -1516,14 +1529,16 @@ function installMock(){
     if(id===0x25){if(d[1]!==0x57)return notify(id,false,null);M.boot=true;return notify(id,true,new Uint8Array([0x57]));}
     if(id===0x26){if(d.length<5)return notify(id,false,null);const taken=!M.clockValid;if(taken){M.clockValid=true;M.clockSet=d[1]|(d[2]<<8)|(d[3]<<16)|(d[4]<<24)>>>0;}return notify(id,true,new Uint8Array([taken?1:0]));}
     let data=d.slice(1);if(id===1||id===3){const z=data.indexOf(0);data=z>=0?data.slice(0,z+1):Uint8Array.from([...data,0]);}
-    if(!(id>=1&&id<=13||id===15&&(M.caps2&CAP2.beacon))||!valid(id,data)||data.length<LMIN[id]||data.length>LMAX[id]||!put(id,data)){const v=M.flash.get(id);return notify(id,false,v||null);}
+    if(!(id>=1&&id<=13||id===15&&(M.caps2&CAP2.beacon)||id===16&&(M.caps2&CAP2.invert))||!valid(id,data)||data.length<LMIN[id]||data.length>LMAX[id]||!put(id,data)){const v=M.flash.get(id);return notify(id,false,v||null);}
     notify(id,true,data);};
   const mk=(u,o)=>Object.assign({uuid:u,async readValue(){await sleep(15);return new DataView(o.get().slice().buffer);},async writeValueWithResponse(b){await sleep(15);o.set(u8(b instanceof ArrayBuffer?new Uint8Array(b):b).slice());},
     async startNotifications(){M.notif=true;return this;},addEventListener(t,f){if(o.l)o.l.push(f);}},{});
   const chars={
     [CH.call]:mk(CH.call,{get:()=>enc(M.call),set:b=>{M.call=dec(b);put(1,enc(M.call+'\0'));}}),
     [CH.cmt]:mk(CH.cmt,{get:()=>enc(M.cmt),set:b=>{M.cmt=dec(b);put(3,enc(M.cmt+'\0'));}}),
-    [CH.sym]:mk(CH.sym,{get:()=>enc(M.sym),set:b=>{M.sym=String.fromCharCode(b[0],b[1]);put(6,b.slice(0,2));setTimeout(()=>put(2,b.slice(0,2)),40);}}),
+    [CH.sym]:mk(CH.sym,{get:()=>enc(M.sym),set:b=>{M.sym=String.fromCharCode(b[0],b[1]);put(6,b.slice(0,2));setTimeout(()=>put(2,b.slice(0,2)),40);
+      const pr=BCN_PRESETS.find(x=>x.id===presetForSymbol(M.sym));if(pr&&(M.caps2&CAP2.beacon)){const cur=decBeacon(M.flash.get(15))||{...BCN_DEF};
+        for(const k of ['slowRate','slowSpeed','fastRate','fastSpeed','minDist','turnTime','turnMin','turnSlope'])cur[k]=pr[k];setTimeout(()=>{M.last=0;put(15,encBeacon(cur));},80);}}}),
     [CH.sel]:mk(CH.sel,{get:()=>new Uint8Array(0),set:onSel}),
     [CH.rd]:mk(CH.rd,{get:()=>M.rd,set:()=>{},l:rdL}),
   };
@@ -1545,7 +1560,8 @@ async function selfTest(){
     ok($('#freq').value==='433.775'&&$('#sf').value==='12'&&$('input[name=preset]:checked').value==='eu','default radio = Europe preset');
     ok($('#pwr').value==='4'&&$('#fCnt').checked&&$('#fAlt').checked&&!$('#fCompress').checked,'default power and flags');
     ok(S.caps===255&&$('#tz').value==='0,0'&&!$('#tz').disabled&&!$('#fGnss').disabled&&!$('#fGnss').checked,'firmware reports all features; UTC by default');
-    ok(S.caps2===7&&$('#bMode').value==='0'&&!$('#bMode').disabled&&$('#bWx').value==='5'&&$('#bSmart').hidden&&/original firmware/.test($('#bHint').textContent),'position reports: standard by default, weather every 5 min');
+    ok(!$('#dInv').disabled&&!$('#dInv').checked,'inverted colors: off by default');
+    ok(S.caps2===15&&$('#bMode').value==='0'&&!$('#bMode').disabled&&$('#bWx').value==='5'&&$('#bSmart').hidden&&/original firmware/.test($('#bHint').textContent),'position reports: standard by default, weather every 5 min');
     ok($('#cint').value==='0'&&!$('#cint').disabled,'comment interval automatic by default');
     const at=(t,z)=>{const r=tzAt(z,t);return r.hm+' '+r.label;},CE={off:60,rule:1};
     ok(at(1774745999,CE)==='01:59 CET'&&at(1774746000,CE)==='03:00 CEST','start of summer time, 29 Mar 2026');
@@ -1592,6 +1608,12 @@ async function selfTest(){
     setv('#bFastRate','200');onFormInput();ok(/fast rate/.test(validateForm(formState()).join(' '))&&$('#bFastRate').classList.contains('bad'),'fast rate above the slow rate refused');
     setv('#bFastRate','60');setv('#bMode','2');setv('#bFixed','90');onFormInput();ok(await saveSettings()&&decBeacon(M.flash.get(15)).mode===2&&decBeacon(M.flash.get(15)).fixed===90&&!$('#bFixedWrap').hidden,'fixed interval 90 s');
     {const o=profileObj();ok(o.position_reports&&o.position_reports.mode==='fixed'&&o.position_reports.fixed_interval_s===90,'profile keeps the position reports');}
+    {const symBefore=$('#sym').value,ch=v=>{setv('#sym',v);$('#sym').dispatchEvent(new Event('change',{bubbles:true}));};
+      ch('/>');ok($('#bFastSpeed').value==='70'&&$('#bTurnSlope').value==='80','map symbol car: Car preset filled in');
+      ch('/[');ok($('#bFastSpeed').value==='15'&&$('#bMinDist').value==='50','map symbol person on foot: Walking preset');
+      ch('/_');ok($('#bFastSpeed').value==='15','other symbol (weather station): preset kept');
+      ch('/b');ok(await saveSettings()&&decBeacon(M.flash.get(15)).fastSpeed===40&&decBeacon(M.flash.get(15)).mode===2,'symbol bicycle saved: Bicycle preset stored, mode kept');
+      ch(symBefore);await saveSettings();}
     setv('#bMode','0');setv('#bWx','5');onFormInput();ok(await saveSettings()&&decBeacon(M.flash.get(15)).mode===0,'back to standard');
     $('#fWx').checked=!$('#fWx').checked;onFormInput();ok(await saveSettings()&&/no reset/.test($('#msg').textContent)&&$('#msg').dataset.kind==='ok','packet options apply at once with newer firmware');
     $('#fWx').checked=!$('#fWx').checked;onFormInput();await saveSettings();
@@ -1599,7 +1621,10 @@ async function selfTest(){
     ok($('#bMode').disabled&&$('#btnBeaconNow').disabled&&/fixed rules/.test($('#bHint').textContent)&&validateForm(formState()).length===0,'old firmware: position reports and “send position now” disabled, form valid');
     $('#fWx').checked=!$('#fWx').checked;onFormInput();ok(await saveSettings()&&/Press reset/.test($('#msg').textContent)&&$('#msg').dataset.kind==='warn','old firmware: reset asked for, highlighted');
     $('#fWx').checked=!$('#fWx').checked;onFormInput();await saveSettings();
-    M.caps2=CAP2.beacon|CAP2.applyNow|CAP2.beaconNow;await gq(()=>readAll());ok(!$('#bMode').disabled&&!$('#btnBeaconNow').disabled,'new firmware again');
+    ok($('#dInv').disabled,'old firmware: inverted colors disabled');
+    M.caps2=CAP2.beacon|CAP2.applyNow|CAP2.beaconNow|CAP2.invert;await gq(()=>readAll());ok(!$('#bMode').disabled&&!$('#btnBeaconNow').disabled,'new firmware again');
+    $('#dInv').checked=true;onFormInput();ok(await saveSettings()&&M.flash.get(16)[0]===1&&/no reset/.test($('#msg').textContent)&&profileObj().inverted===true,'inverted colors on: stored, no reset');
+    $('#dInv').checked=false;onFormInput();ok(await saveSettings()&&M.flash.get(16)[0]===0,'inverted colors off again');
     ok(await beaconNow()&&M.beacons===1&&/sends its position .*now/.test($('#msg').textContent),'send position now: '+$('#msg').textContent);
     M.noFix=true;ok(await beaconNow()&&M.beacons===2&&/no GNSS fix yet/.test($('#msg').textContent)&&$('#msg').dataset.kind==='warn','send position now without a fix: '+$('#msg').textContent);M.noFix=false;
     M.tracker=false;ok(!(await beaconNow())&&M.beacons===2&&/tracker is off/.test($('#msg').textContent),'send position now: tracker off');M.tracker=true;
