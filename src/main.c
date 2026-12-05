@@ -49,6 +49,7 @@
 #include <string.h>
 #include <strings.h>
 #include <math.h>
+#include "nrf_delay.h"
 
 #include "app_button.h"
 #include "bsp.h"
@@ -546,7 +547,9 @@ static void msg_io_get_own_call(char *buf, size_t buf_len)
 
 static ret_code_t msg_io_transmit(const char *addressee, const char *text, const char *msgno)
 {
-	if(m_shutdown_flags != 0) {
+	// only SHUTDOWN_FLAG_INITIATED means "shutting down": the other bits (e.g.
+	// SHUTDOWN_FLAG_DISPLAY_LOCKED) are also set during normal operation
+	if((m_shutdown_flags & SHUTDOWN_FLAG_INITIATED) != 0) {
 		return NRF_ERROR_INVALID_STATE;
 	}
 
@@ -582,12 +585,16 @@ static const messages_io_t m_messages_io = {
 static uint32_t message_number_seed(void)
 {
 	uint32_t seed = 0;
-	uint8_t available = 0;
 
-	if(sd_rand_application_bytes_available_get(&available) == NRF_SUCCESS && available >= sizeof(seed)) {
-		if(sd_rand_application_vector_get((uint8_t*)&seed, sizeof(seed)) == NRF_SUCCESS) {
+	// Right after the SoftDevice starts its random pool can still be empty, and
+	// the fallback below is the same after every start: wait up to 100 ms.
+	for(uint8_t i = 0; i < 100; i++) {
+		uint8_t available = 0;
+		if(sd_rand_application_bytes_available_get(&available) == NRF_SUCCESS && available >= sizeof(seed)
+				&& sd_rand_application_vector_get((uint8_t*)&seed, sizeof(seed)) == NRF_SUCCESS) {
 			return seed;
 		}
+		nrf_delay_ms(1);
 	}
 
 	return NRF_FICR->DEVICEADDR[0] ^ app_timer_cnt_get();
@@ -935,7 +942,7 @@ static bool messages_save_if_changed(void)
 /* Called once per second from the main loop. */
 static void process_messages(void)
 {
-	if(m_shutdown_flags != 0) {
+	if((m_shutdown_flags & SHUTDOWN_FLAG_INITIATED) != 0) {
 		return;
 	}
 

@@ -1047,6 +1047,8 @@ async function checkRelease(){
   try{FW.release=await fetchLatestRelease();}catch(e){FW.release=null;FW.error=e.message;}
   renderFw();
 }
+// build date and time of a fork version "...-YYMMDD-HHMM" (null for other versions)
+const fwStamp=v=>{const m=/-(\d{6})-(\d{4})$/.exec(v||'');return m?m[1]+m[2]:null;};
 const fwAsset=(rel,sd)=>rel&&(rel.assets||[]).find(a=>/\.uf2$/i.test(a.name)&&(/with-sd/i.test(a.name)===sd));
 function renderFw(){
   const c=connected(),dev=S.dev,ok=c&&!!(S.caps&CAP.fw),st=$('#fwState');
@@ -1061,7 +1063,8 @@ function renderFw(){
   else{
     const date=rel.published_at?new Date(rel.published_at).toLocaleDateString('en-GB',{day:'numeric',month:'long',year:'numeric'}):'';
     let t=`${rel.tag_name}${date?', '+date:''}.`;
-    if(ver){const same=[up,sd].some(a=>a&&a.name.includes(ver));t+=same?' Your T-Echo has this version.':' Your T-Echo has '+ver+': an update is available.';}
+    if(ver){const same=[up,sd].some(a=>a&&a.name.includes(ver)),a=fwStamp(ver),b=fwStamp(rel.tag_name);
+      t+=same?' Your T-Echo has this version.':(a&&b&&a>b)?' Your T-Echo has '+ver+', a newer build than this release.':' Your T-Echo has '+ver+': an update is available.';}
     $('#fwRelease').textContent=t;
     const btn=(a,label,cls)=>a?`<a class="btn${cls}" href="${esc(a.browser_download_url)}" download style="display:inline-flex;align-items:center">${label} (${Math.round(a.size/1024)} kB)</a>`:'';
     dl.innerHTML=btn(up,'Download update','')+btn(sd,'Download with SoftDevice (first installation)',' ghost')+(rel.html_url&&rel.html_url!=='#'?`<a class="btn ghost" href="${esc(rel.html_url)}" target="_blank" rel="noopener" style="display:inline-flex;align-items:center">Release notes</a>`:'');
@@ -1332,6 +1335,10 @@ async function selfTest(){
     showTab('fw');await sleep(300);
     ok(/v1\.2-sp9tkn-261201-1200/.test($('#fwDevice').textContent),'firmware version from the T-Echo: '+$('#fwDevice').textContent);
     ok(/update is available/.test($('#fwRelease').textContent)&&$$('#fwDownloads a').length===2,'latest release and downloads: '+$('#fwRelease').textContent);
+    {const keep=S.dev.version;S.dev.version='v1.2-sp9tkn-261231-2359';renderFw();
+     ok(/newer build/.test($('#fwRelease').textContent),'newer build than the release: '+$('#fwRelease').textContent);
+     S.dev.version='v1.2-sp9tkn-261205-0948';renderFw();ok(/has this version/.test($('#fwRelease').textContent),'same version as the release');
+     S.dev.version=keep;renderFw();}
     ok(!(await restartBootloader())&&!M.boot&&/again/.test($('#btnBoot').textContent),'bootloader: first click only arms');
     ok(await restartBootloader()&&M.boot,'bootloader: second click restarts');
     showTab('ust');
