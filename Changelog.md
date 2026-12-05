@@ -11,7 +11,7 @@ Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-l
 - Metric or imperial units on the display: configurator or `Settings`→`Units`.
 - The menu `GNSS Utilities` is now `Settings` and also switches Bluetooth on and off (kept after a restart). Menus scroll when they have more entries than lines; `Info` shows the firmware and its build date on two lines.
 - A message received before the clock was known gets its time of reception once the clock is set; the configurator sets the clock when it connects and the T-Echo has no GNSS time yet. A new message is shown at once, also from the menu.
-- The configurator shows the calibration table stored on the T-Echo.
+- After connecting, the correction table in the configurator shows the table stored on the T-Echo with all its values and options; a table with changes not stored on the T-Echo yet is kept and marked. The charts show the corrections in °C, % and hPa over the sensor temperature.
 - BME280 correction table indexed by the sensor temperature, with an optional heating model (corrections follow the warm-up while the GNSS is powered).
 - Time zone for the clock screen with automatic EU daylight saving time: `Settings`→`Time zone` or the configurator.
 - Comment interval: automatic, every frame or every n-th frame (`APRS Config`→`Advanced`→`Comment`).

@@ -79,7 +79,7 @@ input.bad{border-color:var(--err)!important;box-shadow:inset 0 0 0 1px var(--err
 .row2.even{grid-template-columns:repeat(2,minmax(0,1fr))}
 .row3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 14px}
 .row4{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0 14px}
-.hint{font-size:14px;color:var(--mute);margin:-4px 0 12px;max-width:70ch}
+.hint{font-size:14px;color:var(--mute);margin:-4px 0 12px;max-width:70ch}.hint[data-kind=warn]{color:var(--warn)}
 .checks{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:0 16px;margin-bottom:8px}
 .c{display:flex;gap:10px;align-items:flex-start;min-height:44px;padding:10px 6px;cursor:pointer}
 .c input{width:20px;height:20px;margin:1px 0 0;accent-color:var(--acc);flex:none}
@@ -280,12 +280,6 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
   </div>
 
   <div class="card">
-    <div class="livehead"><h2>Table on the T-Echo</h2><span id="calDevState" class="pill">not connected</span></div>
-    <div class="scroll"><table class="tab" id="calDevTab"><thead><tr><th>Sensor T [°C]</th><th>T correction [°C]</th><th>RH correction [%]</th><th>p correction [hPa]</th></tr></thead><tbody></tbody></table></div>
-    <p class="hint" id="calDevInfo">Connect to the T-Echo to see the table it uses.</p>
-  </div>
-
-  <div class="card">
     <h2>Add a measurement point</h2>
     <div class="row3">
       <label class="f"><span>Reference thermometer [°C]</span><input id="refT" inputmode="decimal" autocomplete="off"></label>
@@ -303,6 +297,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
 
   <div class="card">
     <div class="livehead"><h2>Correction table</h2><span id="tabCount" class="pill">0/16 rows</span></div>
+    <p class="hint" id="calSync" hidden></p>
     <div class="checks">
       <label class="c"><input type="checkbox" id="cEn" checked><span>Calibration enabled<small>turn off to make the T-Echo show raw values</small></span></label>
       <label class="c"><input type="checkbox" id="cDew" checked><span>Humidity via dew point<small>recommended: after the temperature correction, humidity is recalculated physically</small></span></label>
@@ -313,9 +308,9 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <p class="hint">Empty humidity and pressure cells are filled in linearly from the neighbouring rows (grey numbers). Outside the table range the T-Echo uses the nearest row. Correction = true value minus what the sensor measures.</p>
     <div class="btns"><button id="btnAddRow" class="btn ghost">Add empty row</button><button id="btnClear" class="btn ghost">Clear table</button></div>
     <div class="multi">
-      <div><h3>Temperature correction [°C]</h3><div class="fig" id="figT"><svg id="chT"></svg></div></div>
-      <div><h3>Humidity correction [%]</h3><div class="fig" id="figH"><svg id="chH"></svg></div></div>
-      <div><h3>Pressure correction [hPa]</h3><div class="fig" id="figP"><svg id="chP"></svg></div></div>
+      <div><h3>Temperature correction [°C]</h3><div class="fig" id="figT"><svg id="chT" role="img" aria-label="Temperature correction in °C by sensor temperature in °C"></svg></div></div>
+      <div><h3>Humidity correction [%]</h3><div class="fig" id="figH"><svg id="chH" role="img" aria-label="Humidity correction in % by sensor temperature in °C"></svg></div></div>
+      <div><h3>Pressure correction [hPa]</h3><div class="fig" id="figP"><svg id="chP" role="img" aria-label="Pressure correction in hPa by sensor temperature in °C"></svg></div></div>
     </div>
   </div>
 </section>
@@ -611,7 +606,7 @@ async function writeDirect(key,str,sid,ok,wait){ // callsign/comment/symbol: own
 function authTip(e){return /auth|encrypt|insufficient|permitted|security|unknown reason|not supported/i.test(String(e&&e.message))?' If this is the first connection, pair the T-Echo (see Help).':'';}
 function setConn(text,kind){const el=$('#connState');el.textContent=text;el.dataset.kind=kind||'';$('#btnConn').textContent=connected()?'Disconnect':'Connect to T-Echo';updateButtons();}
 function updateButtons(){const c=connected()&&!S.busy&&!S.connecting;$('#btnRead').disabled=!c;$('#btnSave').disabled=!c;$('#btnCalRead').disabled=!(c&&S.calOK);$('#btnCalSave').disabled=!(c&&S.calOK);$('#btnConn').disabled=S.connecting;$('#btnBoot').disabled=!(c&&(S.caps&CAP.fw));$('#btnMsgSend').disabled=!(c&&(S.caps&CAP.msg)&&$('#msgTo').value&&$('#msgText').value.trim());}
-function onDisc(){S.ch={};S.notif=false;S.calOK=false;setTimeout(renderCalDev,0);liveStop();msgStop();MSG.list=[];MSG.changes=-1;renderMsgs();setConn('Disconnected','');log('Disconnected');renderLive();}
+function onDisc(){S.ch={};S.notif=false;S.calOK=false;setTimeout(renderCalSync,0);liveStop();msgStop();MSG.list=[];MSG.changes=-1;renderMsgs();setConn('Disconnected','');log('Disconnected');renderLive();}
 async function connect(){
   if(!navigator.bluetooth){msg('This browser does not support Bluetooth.','err');return;}
   S.connecting=true;setConn('Connecting…','busy');
@@ -671,12 +666,12 @@ async function readAll(steps){
     st('Reading the calibration table');
     const c=S.calOK?await selRead(ID.cal):null;
     S.calDev=c?decodeCal(c):{flags:0,tau:0,rows:[]};
-    if(S.calDev&&S.calDev.rows.length&&!CAL.rows.length){CAL.rows=S.calDev.rows.map(r=>({...r}));setCalOptions(S.calDev.flags,S.calDev.tau);saveDraft();renderTable();}
+    syncCalOnConnect();
     $('#calUnsup').hidden=S.calOK;
     log(`Settings read (calibration: ${S.calOK?'supported':'not in firmware'}, time zone: ${d.tz?tzName(d.tz):'not in firmware'}, comment: ${d.cint!=null?cintTxt(d.cint):'not in firmware'})`);
   }
   S.dev=d;fillForm(d);
-  updateButtons();renderLive();renderCalCaps();renderCalDev();
+  updateButtons();renderLive();renderCalCaps();renderCalSync();
   MSG.changes=-1;MSG.list=[];MSG.count=0;MSG.limit=20;if(curTab==='msg'){renderMsgs();msgStart();}
   renderFw();
 }
@@ -834,7 +829,7 @@ async function saveSettings(){
 }
 
 /* ---------- calibration ---------- */
-const CAL={rows:[],undo:null};
+const CAL={rows:[],undo:null,synced:null};
 function calFlags(){return ($('#cEn').checked?1:0)|($('#cDew').checked?2:0)|($('#cHeat').checked&&capOK(CAP.heat)?4:0);}
 function calTau(){const v=num($('#cTau').value);return fin(v)&&Number.isInteger(v)&&v>=1&&v<=255?v:NaN;}
 function renderCalCaps(){const ok=capOK(CAP.heat);$('#cHeat').disabled=!ok;$('#cHeatWrap').classList.toggle('off',!ok);$('#cHeatWrap').title=ok?'':'This firmware has no heating model.';
@@ -860,7 +855,7 @@ function recalcDew(){ // the RH correction depends on whether humidity is recalc
   for(const r of CAL.rows) if(r.m&&fin(r.m.href)&&fin(r.m.hr)) r.dH=r2(r.m.href-($('#cDew').checked?rhPhys(r.m.tr,r.m.hr,r.m.tref):r.m.hr));
 }
 function sortRows(){CAL.rows.sort((a,b)=>(fin(a.t)?a.t:1e9)-(fin(b.t)?b.t:1e9));}
-function saveDraft(){store.set('techo-calibration-v1',{flags:calFlags(),tau:$('#cTau').value,rows:CAL.rows});}
+function saveDraft(){store.set('techo-calibration-v1',{flags:calFlags(),tau:$('#cTau').value,rows:CAL.rows,synced:CAL.synced});renderCalSync();}
 const COLNAME={t:'sensor temperature',dT:'temperature correction',dH:'humidity correction',dP:'pressure correction'};
 function renderTable(){
   const f=filled(),byRef=new Map(f.map(r=>[r.src,r])),tb=$('#calTab tbody');
@@ -868,7 +863,7 @@ function renderTable(){
     return `<td><input data-i="${i}" data-k="${k}" inputmode="decimal" autocomplete="off" value="${esc(val)}" placeholder="${ph}" aria-label="${COLNAME[k]}, row ${i+1}" class="${Number.isNaN(r[k])?'bad':''}"></td>`;};
   tb.innerHTML=CAL.rows.length?CAL.rows.map((r,i)=>`<tr>${cell(r,'t',i,2)}${cell(r,'dT',i,2)}${cell(r,'dH',i,2)}${cell(r,'dP',i,2)}<td><button class="btn ghost del" data-del="${i}">Delete</button></td></tr>`).join(''):'<tr class="empty"><td colspan="5">No rows. Add a measurement point above or an empty row.</td></tr>';
   const n=f.length;$('#tabCount').textContent=`${n}/16 rows`;$('#tabCount').dataset.kind=n>16?'err':'';
-  drawCharts();renderCalDev();
+  drawCharts();renderCalSync();
 }
 tbInit();
 function tbInit(){
@@ -905,7 +900,7 @@ async function saveCal(){
     let back=null;
     for(let i=0;i<6;i++){await sleep(250*(i+1));back=await gq(()=>selRead(ID.cal));if(back&&back.length>=bytes.length&&bytes.every((x,j)=>back[j]===x))break;back=null;}
     if(!back) throw new Error('the T-Echo returns a different table than sent');
-    S.calDev=decodeCal(back);renderCalDev();log(`Calibration table saved (${rowsTxt(r.rows.length)}, flags ${calFlags()}, time constant ${r.tau||20} min)`);
+    S.calDev=decodeCal(back);if(S.calDev){calFromDevice(S.calDev);renderTable();}log(`Calibration table saved (${rowsTxt(r.rows.length)}, flags ${calFlags()}, time constant ${r.tau||20} min)`);
     msg(`Saved and verified: ${rowsTxt(r.rows.length)}. The T-Echo applies the table immediately`+(calFlags()&1?' (asterisk next to the values on the weather screen).':', but the calibration is disabled.'),'ok');
     progEnd(true,'Table saved and verified.');
     if(curTab==='kal'&&connected())await gq(pollLive);
@@ -913,18 +908,47 @@ async function saveCal(){
   }catch(e){msg('Table save error: '+e.message+authTip(e),'err');log('Table save error: '+e.message);progEnd(false,'Saving the table failed: '+e.message);return false;}
   finally{S.busy=false;updateButtons();}
 }
-// the table stored on the T-Echo (read when connecting, after saving or reading)
-function renderCalDev(){
-  const c=connected(),d=S.calDev,tb=$('#calDevTab tbody'),st=$('#calDevState');
-  if(c&&!S.calOK){st.textContent='not in firmware';st.dataset.kind='err';tb.innerHTML='';$('#calDevInfo').textContent='This firmware has no sensor calibration.';return;}
-  st.textContent=c?(d&&d.rows.length?rowsTxt(d.rows.length):'no table'):(d?'not connected (last read)':'not connected');st.dataset.kind=c&&d&&d.rows.length?'ok':'';
-  if(!d){tb.innerHTML='';$('#calDevInfo').textContent='Connect to the T-Echo to see the table it uses.';return;}
-  tb.innerHTML=d.rows.length?d.rows.map(r=>`<tr><td>${fmt(r.t,2)}</td><td>${fmt(r.dT,2)}</td><td>${fmt(r.dH,2)}</td><td>${fmt(r.dP,2)}</td></tr>`).join('')
-    :'<tr class="empty"><td colspan="4">The T-Echo has no table stored: it shows the raw sensor values.</td></tr>';
-  const w=filled(),tau=+$('#cTau').value||20,yes=b=>b?'yes':'no';
-  const same=d.rows.length===w.length&&d.rows.every((r,i)=>['t','dT','dH','dP'].every(k=>Math.abs((w[i][k]??0)-(r[k]??0))<0.005))&&d.flags===calFlags()&&(!(d.flags&4)||(d.tau||20)===tau);
-  $('#calDevInfo').textContent=d.rows.length?`Calibration enabled: ${yes(d.flags&1)}. Humidity via dew point: ${yes(d.flags&2)}. Only while the GNSS is powered: ${yes(d.flags&4)}${d.flags&4?`, warm-up time constant ${d.tau||20} min`:''}. `
-    +(same?'The working table below is the same.':'The working table below differs: “Save table to T-Echo” sends it, “Read table from T-Echo” takes this one over.'):'';
+// The correction table shows the table stored on the T-Echo (S.calDev) after connecting. CAL.synced is the
+// T-Echo table as last read or saved: a working table that still equals it has no own changes.
+function calOf(d){return {flags:d.flags|0,tau:d.tau||20,rows:d.rows.map(r=>({t:r.t,dT:r.dT,dH:r.dH,dP:r.dP}))};}
+function calSnapshot(){return {flags:calFlags(),tau:+$('#cTau').value||20,rows:filled().map(r=>({t:r.t,dT:r.dT,dH:r.dH,dP:r.dP}))};}
+function sameCal(a,b){ // the same rows and, for a table with rows, the same options
+  if(!a||!b||a.rows.length!==b.rows.length) return false;
+  if(!a.rows.length) return true;
+  if((a.flags|0)!==(b.flags|0)||((a.flags&4)&&(a.tau||20)!==(b.tau||20))) return false;
+  const near=(x,y)=>Math.abs((x??0)-(y??0))<0.005;
+  return a.rows.every((r,i)=>['t','dT','dH','dP'].every(k=>near(r[k],b.rows[i][k])));
+}
+// take over the T-Echo table with all its values; unchanged rows keep their measurement (for "Humidity via dew point")
+function calFromDevice(d){
+  const old=CAL.rows,near=(x,y)=>fin(x)&&Math.abs(x-y)<0.005;
+  CAL.rows=d.rows.map(r=>{const o=old.find(x=>x.m&&near(x.t,r.t)&&near(x.dT,r.dT)&&(!fin(x.dH)||near(x.dH,r.dH))&&(!fin(x.dP)||near(x.dP,r.dP)));
+    return o?{t:r.t,dT:r.dT,dH:r.dH,dP:r.dP,m:o.m}:{t:r.t,dT:r.dT,dH:r.dH,dP:r.dP};});
+  if(d.rows.length) setCalOptions(d.flags,d.tau);
+  CAL.synced=calOf(d);saveDraft();
+}
+// after connecting: show the T-Echo table. A working table that is neither the same nor an unchanged older copy of it
+// (own changes, a table prepared without a connection or by an older page) is kept; its empty cells in rows that
+// the T-Echo has get the stored values.
+function syncCalOnConnect(){
+  const d=S.calDev;if(!S.calOK||!d) return;
+  const local=calSnapshot(),dev=calOf(d),content=CAL.rows.some(r=>['t','dT','dH','dP'].some(k=>r[k]!=null));
+  if(!content||sameCal(local,dev)||(CAL.synced&&sameCal(local,CAL.synced))){calFromDevice(d);renderTable();return;}
+  let n=0;
+  for(const r of CAL.rows){const s=fin(r.t)&&d.rows.find(x=>Math.abs(x.t-r.t)<0.005);if(!s)continue;
+    for(const k of ['dH','dP'])if(r[k]==null&&!r['s'+k]){r[k]=s[k];n++;}}
+  log(`Correction table kept: it is not the table stored on the T-Echo${n?` (${n} empty cell${n>1?'s':''} filled in from the T-Echo)`:''}`);
+  saveDraft();renderTable();
+}
+function renderCalSync(){
+  const el=$('#calSync');if(!el) return;
+  const d=S.calDev;
+  if(!connected()||!S.calOK||!d){el.hidden=true;return;}
+  const loc=calSnapshot(),same=sameCal(loc,calOf(d));
+  el.hidden=false;el.dataset.kind=same?'':'warn';
+  el.textContent=same?(d.rows.length?'This is the table stored on the T-Echo.':'The T-Echo has no table stored: it shows the raw sensor values.')
+    :!d.rows.length?'The T-Echo has no table stored yet: “Save table to T-Echo” stores this one.'
+    :`Not the table stored on the T-Echo${loc.rows.length!==d.rows.length?` (here ${rowsTxt(loc.rows.length)}, on the T-Echo ${rowsTxt(d.rows.length)})`:''}: “Save table to T-Echo” stores this one, “Read table from T-Echo” brings back the stored one.`;
 }
 function setCalOptions(flags,tau){$('#cEn').checked=!!(flags&1);$('#cDew').checked=!!(flags&2);$('#cHeat').checked=!!(flags&4);$('#cTau').value=String(tau||20);renderCalCaps();}
 async function readCal(){
@@ -933,8 +957,7 @@ async function readCal(){
     const c=await gq(()=>selRead(ID.cal)),d=c?decodeCal(c):{flags:0,tau:0,rows:[]};
     if(!d) throw new Error('unknown table format');
     S.calDev=d;const prev={rows:CAL.rows.slice(),flags:calFlags(),tau:$('#cTau').value};
-    CAL.rows=d.rows.map(r=>({...r}));if(c)setCalOptions(d.flags,d.tau);
-    saveDraft();renderTable();renderCalDev();
+    calFromDevice(d);renderTable();
     msg(c?`Read the table from the T-Echo: ${rowsTxt(d.rows.length)}.`:'The T-Echo has no table stored yet.','ok',()=>{CAL.rows=prev.rows;setCalOptions(prev.flags,prev.tau);saveDraft();renderTable();});
     progEnd(true,'Table read.');
   }catch(e){msg('Table read error: '+e.message+authTip(e),'err');progEnd(false,'Reading the table failed: '+e.message);}
@@ -1141,13 +1164,16 @@ function drawCharts(){const f=filled();for(const c of CHARTS)drawChart($(c[0]),f
 function drawChart(svg,rows,key,unit,dec){
   const W=svg.clientWidth,H=svg.clientHeight;if(!W||!H)return;
   if(!rows.length){svg.innerHTML=`<text class="ax" x="${W/2}" y="${H/2}" text-anchor="middle">no points</text>`;svg._pts=null;return;}
-  const m={l:44,r:12,t:12,b:26},ts=rows.map(r=>r.t),vs=rows.map(r=>r[key]);
+  const ts=rows.map(r=>r.t),vs=rows.map(r=>r[key]);
   let x0=Math.min(...ts)-5,x1=Math.max(...ts)+5;if(x1-x0<20){const c=(x0+x1)/2;x0=c-10;x1=c+10;}
   let y0=Math.min(0,...vs),y1=Math.max(0,...vs);if(y1-y0<0.5){y0-=0.5;y1+=0.5;}const pad=(y1-y0)*0.15;y0-=pad;y1+=pad;
+  // vertical axis: the correction in its own unit; horizontal axis: the sensor temperature (the same in all three charts)
+  const xt=niceTicks(x0,x1,W<300?3:5),yt=niceTicks(y0,y1,4),yd=tickDec(yt),yl=yt.map(v=>`${fmt(v,yd)} ${unit}`);
+  const m={l:Math.max(40,Math.ceil(10+6.4*Math.max(...yl.map(l=>l.length)))),r:12,t:12,b:42};
   const X=t=>m.l+(t-x0)/(x1-x0)*(W-m.l-m.r),Y=v=>m.t+(1-(v-y0)/(y1-y0))*(H-m.t-m.b);
-  const xt=niceTicks(x0,x1,W<300?3:5),yt=niceTicks(y0,y1,4),yd=tickDec(yt);
-  let s=yt.map(v=>`<line class="${v===0?'zero':'grid'}" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${fmt(v,yd)}</text>`).join('');
-  s+=xt.map(v=>`<text class="ax" x="${X(v)}" y="${H-6}" text-anchor="middle">${fmt(v,0)}°</text>`).join('');
+  let s=yt.map((v,i)=>`<line class="${v===0?'zero':'grid'}" x1="${m.l}" x2="${W-m.r}" y1="${Y(v)}" y2="${Y(v)}"/><text class="ax" x="${m.l-6}" y="${Y(v)+4}" text-anchor="end">${yl[i]}</text>`).join('');
+  s+=xt.map(v=>`<text class="ax" x="${X(v)}" y="${H-24}" text-anchor="middle">${fmt(v,0)}</text>`).join('');
+  s+=`<text class="ax" x="${(m.l+W-m.r)/2}" y="${H-5}" text-anchor="middle">sensor temperature [°C]</text>`;
   const P=rows.map(r=>[X(r.t),Y(r[key])]);
   s+=`<path class="ext" d="M${X(x0)},${P[0][1]}H${P[0][0]}M${P[P.length-1][0]},${P[P.length-1][1]}H${X(x1)}"/>`;
   if(P.length>1)s+=`<path class="ln" d="M${P.map(p=>p.join(',')).join('L')}"/>`;
@@ -1244,7 +1270,7 @@ $('#demoLink').addEventListener('click',e=>{e.preventDefault();location.hash='de
 
 /* ---------- start ---------- */
 const draft=store.get('techo-calibration-v1')||store.get('techo-kalibracja-v1');
-if(draft&&Array.isArray(draft.rows)&&!SELFTEST){CAL.rows=draft.rows;setCalOptions(draft.flags,draft.tau);}
+if(draft&&Array.isArray(draft.rows)&&!SELFTEST){CAL.rows=draft.rows;setCalOptions(draft.flags,draft.tau);CAL.synced=draft.synced||null;}
 if(DEMO) installMock();
 fillForm({callFull:'',cmt:'',sym:'/.',pwr:DEF.pwr,flags:DEF.flags,freq:DEF.freq,mod:DEF.mod,tz:{off:0,rule:0},cint:0,circ:{rings:[25],age:60},auth:true});S.dev=null;markChanged();
 if(!navigator.bluetooth){$('#noBtText').hidden=false;$('#noBtText').textContent='This browser does not support Bluetooth on web pages. Open the file in Chrome or Edge (Windows, Android). On iPhone use the Bluefy browser.';}
@@ -1445,7 +1471,24 @@ async function selfTest(){
     $('#cHeat').checked=true;setv('#cTau','20');renderCalCaps();
     ok(await saveCal(),'table saved: '+$('#msg').textContent);
     const d=decodeCal(M.flash.get(9));ok(d&&d.rows.length===3&&d.flags===7&&d.tau===20&&d.rows[1].t===14&&d.rows[1].dT===-5.4,'flash: 3 rows, flags 7, time constant 20 min');
-    ok($$('#calDevTab tbody tr').length===3&&/3 rows/.test($('#calDevState').textContent)&&/same/.test($('#calDevInfo').textContent),'table on the T-Echo shown: '+$('#calDevInfo').textContent);
+    ok(!$('#calSync').hidden&&/stored on the T-Echo/.test($('#calSync').textContent)&&CAL.rows.length===3&&CAL.rows.every(r=>fin(r.dH)&&fin(r.dP)),'after saving the table shows all values stored on the T-Echo: '+$('#calSync').textContent);
+    {const keep=CAL.rows.map(r=>({...r})),dev=S.calDev;
+     CAL.rows[0].dT-=0.5;saveDraft();
+     ok(/Not the table stored/.test($('#calSync').textContent)&&$('#calSync').dataset.kind==='warn','own change shown as not stored on the T-Echo');
+     syncCalOnConnect();ok(Math.abs(CAL.rows[0].dT-(keep[0].dT-0.5))<1e-9&&/Not the table stored/.test($('#calSync').textContent),'own change kept when connecting');
+     CAL.rows[0].dT+=0.5;CAL.rows[1].dH=null;CAL.rows[0].dP=null;saveDraft();
+     ok(/This is the table stored/.test($('#calSync').textContent),'empty cells filled in = the same table');
+     syncCalOnConnect();ok(fin(CAL.rows[1].dH)&&fin(CAL.rows[0].dP),'empty cells get the values of the T-Echo when connecting');
+     // an extra point not stored yet (also in a draft of an older page): kept, empty cells of the stored rows filled in
+     CAL.rows=keep.map(r=>({...r}));CAL.rows[0].dH=null;CAL.rows[1].dH=null;CAL.rows.push({t:30,dT:-3,dH:2,dP:-4});CAL.synced=null;syncCalOnConnect();
+     ok(CAL.rows.length===4&&Math.abs(CAL.rows[0].dH-keep[0].dH)<1e-9&&Math.abs(CAL.rows[1].dH-keep[1].dH)<1e-9&&/here 4 rows, on the T-Echo 3 rows/.test($('#calSync').textContent),'extra point kept, empty cells filled in from the T-Echo: '+$('#calSync').textContent);
+     CAL.rows=keep.slice(0,2).map(r=>({...r}));CAL.synced=null;syncCalOnConnect();
+     ok(CAL.rows.length===2,'table prepared without a connection kept');
+     CAL.synced=calSnapshot();syncCalOnConnect();
+     ok(CAL.rows.length===3,'unchanged copy of an older T-Echo table replaced by the current one');
+     CAL.rows=keep.map(r=>({...r}));CAL.synced=calOf(dev);saveDraft();renderTable();
+     ok(/ %$/.test($('#chH .ax[text-anchor=end]').textContent)&&/ hPa$/.test($('#chP .ax[text-anchor=end]').textContent)&&/ °C$/.test($('#chT .ax[text-anchor=end]').textContent)
+       &&[...$$('#chH text,#chP text')].every(t=>!/°$/.test(t.textContent)),'chart axes: corrections in °C, % and hPa, sensor temperature titled');}
     M.fixedLevel=0.5;await gq(pollLive);
     ok(Math.abs(S.live.level-0.5)<1e-4&&/match/.test($('#liveInfo').textContent),'T-Echo and page agree at 50 % warm-up: '+$('#liveInfo').textContent);
     {const L=S.live,kT=interpCol(d.rows,'dT',L.raw[0]),kP=interpCol(d.rows,'dP',L.raw[0]);
