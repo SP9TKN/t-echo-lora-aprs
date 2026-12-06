@@ -385,12 +385,13 @@ int main(int argc, char **argv)
 	shot("10_menu_main");
 
 	menusystem_enter();
-	menu_steps(3, true);   // GNSS Utilities
-	menu_steps(3, false);  // select "Time zone"
+	menu_steps(4, true);   // Settings
+	menu_steps(4, false);  // select "Time zone"
 	shot("11_menu_gnss");
 
 	menusystem_enter();
-	menu_steps(4, true);   // APRS Config
+	menu_steps(4, true);   // Settings
+	menu_steps(1, true);   // APRS Config
 	shot("12_menu_aprs");
 	menu_steps(4, true);   // Advanced
 	menu_steps(6, false);  // select "Comment"
@@ -399,6 +400,15 @@ int main(int argc, char **argv)
 	menusystem_enter();
 	menu_steps(5, true);   // Info
 	shot("14_menu_info");
+
+	menusystem_enter();
+	menu_steps(3, true);   // Track
+	menu_steps(1, false);  // select "Recording"
+	shot("21_menu_track");
+	menu_steps(1, true);   // Tracks
+	menu_steps(2, true);   // the second track pressed once: "press again"
+	shot("22_menu_tracks");
+	menu_steps(0, false);
 
 	menusystem_enter();
 	menu_steps(0, true);   // Exit

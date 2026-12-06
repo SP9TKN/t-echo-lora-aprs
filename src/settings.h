@@ -95,6 +95,7 @@ typedef enum
 #define SETTINGS_WX_LIVE_CAP2_APPLY_NOW 0x02 // LoRa power, APRS flags and an empty comment take effect without a restart
 #define SETTINGS_WX_LIVE_CAP2_BEACON_NOW 0x04 // SETTINGS_VIRTUAL_ID_BEACON_NOW
 #define SETTINGS_WX_LIVE_CAP2_INVERT    0x08 // SETTINGS_ID_DISPLAY_INVERT
+#define SETTINGS_WX_LIVE_CAP2_TRACK     0x10 // track log, SETTINGS_VIRTUAL_ID_TRACK and _TRACK_DATA
 
 /**@brief APRS messages over the BLE settings interface.
  *
@@ -138,6 +139,28 @@ typedef enum
  * tracker is off.
  */
 #define SETTINGS_VIRTUAL_ID_BEACON_NOW    0x27
+
+/**@brief Track log (tracklog.h).
+ *
+ * SETTINGS_VIRTUAL_ID_TRACK
+ *   select: the status (TRACKLOG_STATUS_LEN bytes, see tracklog.h)
+ *   write [1] start a recording, [2] stop, [3] delete all tracks, [4, uint32 id]
+ *   delete one track: answer the status (an error if the command failed, e.g.
+ *   start with a full log or an unknown track)
+ *
+ * SETTINGS_VIRTUAL_ID_TRACK_LIST
+ *   write [first]: answer [number of tracks, first, count n, n entries of
+ *   TRACKLOG_INFO_LEN bytes] (oldest track first, at most 10 per answer)
+ *
+ * SETTINGS_VIRTUAL_ID_TRACK_DATA
+ *   write [uint32 track id, uint32 index, optional max. records]: answer
+ *   [uint32 track id, uint32 index, count n, n records of 16 bytes] starting
+ *   with record `index` of that track (0 = its start marker); n = 0 at the
+ *   end, an error for an unknown track. At most 14 records per answer.
+ */
+#define SETTINGS_VIRTUAL_ID_TRACK         0x28
+#define SETTINGS_VIRTUAL_ID_TRACK_LIST    0x29
+#define SETTINGS_VIRTUAL_ID_TRACK_DATA    0x2A
 
 /**@brief Events sent via the callback function.
  */

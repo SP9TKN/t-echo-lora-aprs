@@ -52,6 +52,10 @@ typedef enum
 	MENUSYSTEM_EVT_BLE_DISABLE,
 	MENUSYSTEM_EVT_INVERT_ENABLE,
 	MENUSYSTEM_EVT_INVERT_DISABLE,
+	MENUSYSTEM_EVT_TRACK_START,     /**< Track > Recording: on */
+	MENUSYSTEM_EVT_TRACK_STOP,      /**< Track > Recording: off */
+	MENUSYSTEM_EVT_TRACK_DELETE,    /**< Track > Delete all (confirmed) */
+	MENUSYSTEM_EVT_TRACK_DELETE_ONE,/**< Track > Tracks > one track (confirmed), data: track.id */
 	MENUSYSTEM_EVT_SHUTDOWN,
 } menusystem_evt_t;
 
@@ -89,6 +93,11 @@ typedef union
 	{
 		uint8_t units; /**< DISPLAY_UNITS_METRIC or DISPLAY_UNITS_IMPERIAL */
 	} units;
+
+	struct
+	{
+		uint32_t id; /**< track to delete, see tracklog.h */
+	} track;
 } menusystem_evt_data_t;
 
 /** @brief Inputs (commands) to the menu system. */

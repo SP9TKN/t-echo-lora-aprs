@@ -34,7 +34,7 @@ New in this fork:
 
 - **Web configurator** ([docs/index.html](docs/index.html)): callsign, comment, symbol, LoRa radio with presets
   (Poland, Europe, United Kingdom), packet options, position reports (SmartBeaconing), comment interval, time zone,
-  units, Circles screen. Saves only what changed, reads it back to verify; everything takes effect at once (older
+  units, Circles screen, track recording. Saves only what changed, reads it back to verify; everything takes effect at once (older
   firmware: the configurator says which settings need a reset). Works from the hosted page, as an
   installed app that also works offline (Android and PC), or as a single file attached to every release. The page
   loads nothing from other sites (the fonts come with it); only the Firmware tab asks GitHub for the latest release.
@@ -49,6 +49,17 @@ New in this fork:
   few bytes. A message received before the T-Echo knew the time gets the time of reception as soon as the clock
   is set (GNSS or configurator). A new message is shown at once, also when the menu is open. The configurator
   shows the newest 20 and older ones on request, and reads only what is new.
+- **Track recording** (menu *Track* or the configurator, tab *Track*): start and stop, the **list of the tracks**
+  (start, distance) and **deleting each track on its own** or all of them, the memory used. While recording, the
+  GNSS stays on (also with the tracker off) and the T-Echo stores a point every 2 s while moving (after at least
+  4 m), nothing while standing: about 16 000 points, about 9 hours on the move, in a flash area of their own
+  (256 kB, apart from the settings and messages). Every track has pages of its own (255 points each), so deleting a
+  track frees its memory; a full memory stops the recording. A reset does not end the recording, switching off
+  does. On the T-Echo: *Track → Tracks* lists the tracks, newest first; pressing a track twice deletes it. The
+  configurator lists the same tracks and saves each of them, or all in one file, as **GPX** (map apps and route
+  planners, e.g. Mapy.cz) or **KML** (Google Earth; the layout of the T-Deck KML, so the T-Deck reads it too).
+  A reset or a longer time without a fix starts a new part of a track. The main menu is now *Receiver, Tracker, Track, Settings, Info, Shutdown*; *APRS Config* moved into
+  *Settings*.
 - **GPS, GLONASS and BeiDou**: the GNSS module (Quectel L76K) now uses BeiDou as well – more satellites, a faster
   and steadier fix. The GNSS screen shows per system the satellites used, tracked and in view.
 - **Circles screen**: your position in the middle, north up, up to 4 distance rings (default: one ring at 25 km,
@@ -69,7 +80,7 @@ New in this fork:
   (menu *Settings → Time zone*); in the configurator any offset, with or without EU daylight saving time.
   APRS packets stay in UTC. Without a GNSS time yet, the T-Echo takes the time of the phone or PC when the
   configurator connects; GNSS time has priority.
-- **Menu *Settings*** (formerly *GNSS Utilities*): Keep GNSS powered, cold restart, time zone, units,
+- **Menu *Settings*** (formerly *GNSS Utilities*): *APRS Config*, Keep GNSS powered, cold restart, time zone, units,
   **inverted colors** (white on black, also in the configurator) and **Bluetooth on/off** (off: the T-Echo cannot be found, saves some energy and stays off after a restart). The
   menu scrolls when it has more entries than lines; *Info* shows the firmware and its build date on two lines.
 - **Position reports**: standard rules (as before), **SmartBeaconing** (interval by speed, reports on turns,
@@ -77,8 +88,8 @@ New in this fork:
   or a fixed interval, and the weather report interval (configurator, *Settings → Position reports*). The map symbol
   selects the preset (person on foot, bicycle, car and other vehicles), also when it is changed on the T-Echo.
 - **Comment interval**: automatic (as before), in every frame or in every n-th frame
-  (menu *APRS Config → Advanced → Comment*).
-- **Keep GNSS powered** is remembered after shutdown and reset.
+  (menu *Settings → APRS Config → Advanced → Comment*).
+- **Keep GNSS powered** is remembered after shutdown and reset; switched in the configurator, it applies at once.
 - **Polish LoRa-APRS parameters**: updating from a build of the `settings_for_poland` branch (434.855 MHz, SF9,
   CR 4/7) keeps these modulation parameters instead of falling back to SF12.
 - Fixes of the original firmware: flash garbage collection for the settings storage (settings could stop saving),
@@ -91,9 +102,10 @@ New in this fork:
 |:-:|:-:|:-:|:-:|
 | <img src="doc/screenshots/rendered/01_startup.png" width="190"><br>Start screen | <img src="doc/screenshots/rendered/02_gnss_status.png" width="190"><br>GNSS status: GPS, GLONASS, **BeiDou** | <img src="doc/screenshots/rendered/03_tracker.png" width="190"><br>Tracker | <img src="doc/screenshots/rendered/04_rx_overview.png" width="190"><br>Received packets |
 | <img src="doc/screenshots/rendered/05_rx_detail.png" width="190"><br>Packet details | <img src="doc/screenshots/rendered/06_clock_weather.png" width="190"><br>Clock (local time) and corrected weather | <img src="doc/screenshots/rendered/07_circles.png" width="190"><br>**Circles** | <img src="doc/screenshots/rendered/08_messages.png" width="190"><br>**Messages** with scroll bar |
-| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>Bluetooth pairing PIN | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Main menu | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>**Settings** with time zone, units and Bluetooth | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
+| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>Bluetooth pairing PIN | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Main menu | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>**Settings** with APRS Config, time zone, units, Bluetooth | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>Settings → APRS Config |
 | <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced with **Comment** interval | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info: firmware and build | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Firmware update** | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Clock and weather, **imperial** |
 | <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperial** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperial** | <img src="doc/screenshots/rendered/19_startup_inverted.png" width="190"><br>Start screen, **inverted colors** | <img src="doc/screenshots/rendered/20_circles_inverted.png" width="190"><br>Circles, **inverted colors** |
+| <img src="doc/screenshots/rendered/21_menu_track.png" width="190"><br>**Track**: recording, tracks, memory | <img src="doc/screenshots/rendered/22_menu_tracks.png" width="190"><br>**Tracks**: newest first, press twice to delete | | |
 
 The pictures are rendered by [test/screens](test/screens) from the firmware's own drawing code; callsigns and
 positions are made up.
@@ -118,9 +130,9 @@ The T-Echo has a touch button on the top, a push button at the bottom left and t
 
 ## Web configurator
 
-| | | | |
-|:-:|:-:|:-:|:-:|
-| <img src="doc/screenshots/web/web_settings.png" width="210"><br>Settings | <img src="doc/screenshots/web/web_messages.png" width="210"><br>Messages | <img src="doc/screenshots/web/web_calibration.png" width="210"><br>Sensor calibration | <img src="doc/screenshots/web/web_firmware.png" width="210"><br>Firmware |
+| | | | | |
+|:-:|:-:|:-:|:-:|:-:|
+| <img src="doc/screenshots/web/web_settings.png" width="170"><br>Settings | <img src="doc/screenshots/web/web_messages.png" width="170"><br>Messages | <img src="doc/screenshots/web/web_track.png" width="170"><br>Track | <img src="doc/screenshots/web/web_calibration.png" width="170"><br>Sensor calibration | <img src="doc/screenshots/web/web_firmware.png" width="170"><br>Firmware |
 
 1. **Pair once** (saving settings needs a paired connection; the T-Echo shows a 6-digit PIN):
    - Windows: *Settings → Bluetooth & devices → Add device → Bluetooth → "T-Echo …"* and enter the PIN.
@@ -148,8 +160,8 @@ The T-Echo has a touch button on the top, a push button at the bottom left and t
    - `t-echo-lora-aprs-with-sd-….uf2` for the first installation, also coming from Meshtastic or SoftRF
      (includes SoftDevice S140 7.2.0),
    - `t-echo-lora-aprs-….uf2` for updates of this or the original firmware v1.x.
-4. The T-Echo installs it and restarts. Settings, calibration and messages are kept: they live in flash areas
-   that the bootloader does not touch.
+4. The T-Echo installs it and restarts. Settings, calibration, messages and tracks are kept: they live in flash
+   areas that the bootloader does not touch.
 5. After the first installation set your callsign (configurator); without it the T-Echo does not transmit.
 
 ## Additions to the Bluetooth settings interface
@@ -172,6 +184,9 @@ The T-Echo has a touch button on the top, a push button at the bottom left and t
 | `0x25` (virtual) | write `0x57`: restart into the UF2 bootloader |
 | `0x26` (virtual) | write a UNIX time (uint32): taken while the T-Echo has no GNSS time (answer 1 = taken) |
 | `0x27` (virtual) | write anything: send the position (and the weather report, if on) at once or with the next fix (answer 1 = now, 2 = waiting for a fix); error while the tracker is off |
+| `0x28` (virtual) | track log: select = status (24 bytes, see [src/tracklog.h](src/tracklog.h)); write 1 start, 2 stop, 3 delete all, 4 + uint32 id delete one track; answer the status |
+| `0x29` (virtual) | list of the tracks: write the first index: answer the number of tracks, first index, count n and n entries of 24 bytes (id, first and last time, points, distance, pages, recording) |
+| `0x2A` (virtual) | track data: write uint32 track id, uint32 index (and the maximum count): answer id, index, count n and n records of 16 bytes (time, position, altitude, flags); n = 0 at the end |
 
 Details are in [src/settings.h](src/settings.h); the original interface is described in the
 [manual of the original project](https://github.com/cfr34k/t-echo-lora-aprs/blob/main/doc/manual.adoc).
@@ -182,8 +197,8 @@ Details are in [src/settings.h](src/settings.h); the original interface is descr
   MSYS2 make and Python; see the comments in the script). Newer GCC versions fail on warnings in the nRF5 SDK.
 - Linux or macOS: `GNU_INSTALL_ROOT=<xPack arm-none-eabi-gcc 9.3.1>/bin/ tools/build_release.sh` (same output as
   the Windows script). `make` alone builds the ELF and HEX files for flashing over SWD.
-- Tests: `make -C test/host` – messages, the message log in flash (simulated, with power losses and full pages),
-  calibration and heating model, time zones (checked against the IANA database) and the calibration math of the
+- Tests: `make -C test/host` – messages, the message and track logs in flash (simulated, with power losses, failed
+  writes and full memory), position reports, calibration and heating model, time zones (checked against the IANA database) and the calibration math of the
   configurator (needs a C compiler, Python 3 and Node.js).
 - Screen pictures: `cd test/screens && make && mkdir -p out/raw && ./render_screens out` (needs zlib).
 

@@ -16,6 +16,7 @@
 #include "config.h"
 #include "wall_clock.h"
 #include "display.h"
+#include "tracklog.h"
 
 
 #define ENTRY_IDX_EXIT               0
@@ -23,12 +24,21 @@
 enum main_entry_ids_t {
 	MAIN_ENTRY_IDX_RX           = 1,
 	MAIN_ENTRY_IDX_TRACKER      = 2,
-	MAIN_ENTRY_IDX_GNSS_UTILS   = 3,
-	MAIN_ENTRY_IDX_APRS         = 4,
+	MAIN_ENTRY_IDX_TRACK        = 3,
+	MAIN_ENTRY_IDX_GNSS_UTILS   = 4,
 	MAIN_ENTRY_IDX_INFO         = 5,
 	MAIN_ENTRY_IDX_SHUTDOWN     = 6,
 
 	MAIN_ENTRY_COUNT
+};
+
+enum track_entry_ids_t {
+	TRACK_ENTRY_IDX_RECORDING   = 1,
+	TRACK_ENTRY_IDX_LIST        = 2,
+	TRACK_ENTRY_IDX_MEMORY      = 3,
+	TRACK_ENTRY_IDX_DELETE      = 4,
+
+	TRACK_ENTRY_COUNT
 };
 
 enum symbol_select_entry_ids_t {
@@ -77,12 +87,13 @@ enum aprs_config_adv_entry_ids_t {
 };
 
 enum gnss_utils_config_entry_ids_t {
-	GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE       = 1,
-	GNSS_UTILS_ENTRY_IDX_COLD_RESTART      = 2,
-	GNSS_UTILS_ENTRY_IDX_TIMEZONE          = 3,
-	GNSS_UTILS_ENTRY_IDX_UNITS             = 4,
-	GNSS_UTILS_ENTRY_IDX_BLUETOOTH         = 5,
-	GNSS_UTILS_ENTRY_IDX_INVERT            = 6,
+	GNSS_UTILS_ENTRY_IDX_APRS_CONFIG       = 1,
+	GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE       = 2,
+	GNSS_UTILS_ENTRY_IDX_COLD_RESTART      = 3,
+	GNSS_UTILS_ENTRY_IDX_TIMEZONE          = 4,
+	GNSS_UTILS_ENTRY_IDX_UNITS             = 5,
+	GNSS_UTILS_ENTRY_IDX_BLUETOOTH         = 6,
+	GNSS_UTILS_ENTRY_IDX_INVERT            = 7,
 
 	GNSS_UTILS_ENTRY_COUNT
 };
@@ -157,6 +168,8 @@ static menu_t m_aprs_config_adv_menu;
 static menu_t m_symbol_select_menu;
 static menu_t m_info_menu;
 static menu_t m_gnss_utils_menu;
+static menu_t m_track_menu;
+static menu_t m_tracklist_menu;
 
 static menuentry_t m_main_entries[MAIN_ENTRY_COUNT];
 static menuentry_t m_power_select_entries[POWER_SELECT_ENTRY_COUNT];
@@ -165,6 +178,17 @@ static menuentry_t m_aprs_config_adv_entries[APRS_CONFIG_ADV_ENTRY_COUNT];
 static menuentry_t m_symbol_select_entries[SYMBOL_SELECT_ENTRY_COUNT];
 static menuentry_t m_info_entries[INFO_ENTRY_COUNT];
 static menuentry_t m_gnss_utils_entries[GNSS_UTILS_ENTRY_COUNT];
+static menuentry_t m_track_entries[TRACK_ENTRY_COUNT];
+
+static bool m_track_delete_armed = false; // "Delete all" pressed once: the next press deletes
+
+// Track > Tracks: newest first, built from tracklog.c whenever the values are updated
+static menuentry_t m_tracklist_entries[1 + TRACKLOG_MAX_TRACKS];
+static char        m_tracklist_text[TRACKLOG_MAX_TRACKS][16];
+static uint32_t    m_tracklist_id[TRACKLOG_MAX_TRACKS];
+static size_t      m_tracklist_armed = 0;  // entry pressed once: the next press deletes that track (0: none)
+
+static void menu_handler_tracklist(menu_t *menu, menuentry_t *entry);
 
 static size_t  m_selected_entry;
 static menu_t *m_active_menu;
@@ -211,6 +235,76 @@ static void menusystem_update_values(void)
 		strncpy(entry->value, "on", sizeof(entry->value));
 	} else {
 		strncpy(entry->value, "off", sizeof(entry->value));
+	}
+
+	entry = &(m_main_menu.entries[MAIN_ENTRY_IDX_TRACK]);
+	strncpy(entry->value, tracklog_is_recording() ? "rec" : "", sizeof(entry->value));
+
+	// track menu
+	entry = &(m_track_menu.entries[TRACK_ENTRY_IDX_RECORDING]);
+	if(tracklog_is_recording()) {
+		strncpy(entry->value, "on", sizeof(entry->value));
+	} else if(tracklog_is_full()) {
+		strncpy(entry->value, "full", sizeof(entry->value));
+	} else {
+		strncpy(entry->value, "off", sizeof(entry->value));
+	}
+
+	entry = &(m_track_menu.entries[TRACK_ENTRY_IDX_LIST]);
+	snprintf(entry->value, sizeof(entry->value), "%u", (unsigned)tracklog_track_count());
+
+	entry = &(m_track_menu.entries[TRACK_ENTRY_IDX_MEMORY]);
+	snprintf(entry->value, sizeof(entry->value), "%u %%", (unsigned)tracklog_used_percent());
+
+	entry = &(m_track_menu.entries[TRACK_ENTRY_IDX_DELETE]);
+	strncpy(entry->value, m_track_delete_armed ? "press again" : "", sizeof(entry->value));
+
+	// list of the tracks: start (local time) and distance, newest first
+	{
+		uint8_t n = tracklog_track_count();
+		bool imperial = (display_get_units() == DISPLAY_UNITS_IMPERIAL);
+
+		for(uint8_t k = 0; k < n; k++) {
+			tracklog_track_t t;
+			menuentry_t *e = &m_tracklist_entries[1 + k];
+			if(!tracklog_track_info((uint8_t)(n - 1 - k), &t)) {
+				break;
+			}
+
+			m_tracklist_id[k] = t.id;
+			if(t.t0 != 0) {
+				struct tm tm;
+				wall_clock_unix_to_local(t.t0, &tm, NULL, 0);
+				snprintf(m_tracklist_text[k], sizeof(m_tracklist_text[k]), "%02u.%02u %02u:%02u",
+						(unsigned)tm.tm_mday % 100u, (unsigned)(tm.tm_mon + 1) % 100u,
+						(unsigned)tm.tm_hour % 100u, (unsigned)tm.tm_min % 100u);
+			} else {
+				snprintf(m_tracklist_text[k], sizeof(m_tracklist_text[k]), "Track %lu", (unsigned long)t.id);
+			}
+			e->handler = menu_handler_tracklist;
+			e->text = m_tracklist_text[k];
+
+			if(m_tracklist_armed == (size_t)(1 + k)) {
+				strncpy(e->value, "press again", sizeof(e->value));
+			} else {
+				// tenths of a km or mile, without floating point formatting
+				uint32_t tenths = imperial ? (t.dist_m * 10u + 804u) / 1609u : (t.dist_m + 50u) / 100u;
+				snprintf(e->value, sizeof(e->value), "%s%lu.%lu %s", t.recording ? "rec " : "",
+						(unsigned long)(tenths / 10u), (unsigned long)(tenths % 10u), imperial ? "mi" : "km");
+			}
+		}
+
+		if(n == 0) {
+			m_tracklist_entries[1].handler = menu_handler_tracklist;
+			m_tracklist_entries[1].text = "No tracks";
+			m_tracklist_entries[1].value[0] = '\0';
+			m_tracklist_id[0] = 0;
+		}
+		m_tracklist_menu.n_entries = 1 + (n ? n : 1);
+
+		if(m_active_menu == &m_tracklist_menu && m_selected_entry >= m_tracklist_menu.n_entries) {
+			m_selected_entry = m_tracklist_menu.n_entries - 1;
+		}
 	}
 
 	// aprs config menu
@@ -392,12 +486,15 @@ static void menu_handler_main(menu_t *menu, menuentry_t *entry)
 			menusystem_update_values();
 			break;
 
-		case MAIN_ENTRY_IDX_GNSS_UTILS:
-			enter_submenu(&m_gnss_utils_menu, 0);
+		case MAIN_ENTRY_IDX_TRACK:
+			m_track_delete_armed = false;
+			m_tracklist_armed = 0;
+			menusystem_update_values();
+			enter_submenu(&m_track_menu, 0);
 			break;
 
-		case MAIN_ENTRY_IDX_APRS:
-			enter_submenu(&m_aprs_config_menu, 0);
+		case MAIN_ENTRY_IDX_GNSS_UTILS:
+			enter_submenu(&m_gnss_utils_menu, 0);
 			break;
 
 		case MAIN_ENTRY_IDX_INFO:
@@ -641,6 +738,10 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 			leave_submenu();
 			break;
 
+		case GNSS_UTILS_ENTRY_IDX_APRS_CONFIG:
+			enter_submenu(&m_aprs_config_menu, 0);
+			break;
+
 		case GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE:
 			if(m_gnss_keep_active) {
 				m_callback(MENUSYSTEM_EVT_GNSS_WARMUP_DISABLE, NULL);
@@ -701,6 +802,83 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 }
 
 
+static void menu_handler_track(menu_t *menu, menuentry_t *entry)
+{
+	size_t entry_idx = entry - &(menu->entries[0]);
+
+	switch(entry_idx) {
+		case ENTRY_IDX_EXIT:
+			m_track_delete_armed = false;
+			leave_submenu();
+			break;
+
+		case TRACK_ENTRY_IDX_RECORDING:
+			m_track_delete_armed = false;
+			m_callback(tracklog_is_recording() ? MENUSYSTEM_EVT_TRACK_STOP : MENUSYSTEM_EVT_TRACK_START, NULL);
+			menusystem_update_values();
+			break;
+
+		case TRACK_ENTRY_IDX_LIST:
+			m_track_delete_armed = false;
+			m_tracklist_armed = 0;
+			menusystem_update_values();
+			enter_submenu(&m_tracklist_menu, 0);
+			break;
+
+		case TRACK_ENTRY_IDX_DELETE:
+			// deleting cannot be undone: the first press only asks
+			if(m_track_delete_armed) {
+				m_track_delete_armed = false;
+				m_callback(MENUSYSTEM_EVT_TRACK_DELETE, NULL);
+			} else {
+				m_track_delete_armed = true;
+				m_callback(MENUSYSTEM_EVT_REDRAW_REQUIRED, NULL);
+			}
+			menusystem_update_values();
+			break;
+
+		default:
+			// "Memory used" only shows a value
+			m_track_delete_armed = false;
+			menusystem_update_values();
+			m_callback(MENUSYSTEM_EVT_REDRAW_REQUIRED, NULL);
+			break;
+	}
+}
+
+
+/* Track > Tracks: pressing a track asks, pressing it again deletes it. */
+static void menu_handler_tracklist(menu_t *menu, menuentry_t *entry)
+{
+	size_t entry_idx = entry - &(menu->entries[0]);
+
+	if(entry_idx == ENTRY_IDX_EXIT) {
+		m_tracklist_armed = 0;
+		menusystem_update_values();
+		leave_submenu();
+		return;
+	}
+
+	uint32_t id = m_tracklist_id[entry_idx - 1];
+	if(id == 0) {
+		m_callback(MENUSYSTEM_EVT_REDRAW_REQUIRED, NULL); // "No tracks"
+		return;
+	}
+
+	if(m_tracklist_armed == entry_idx) {
+		menusystem_evt_data_t evt_data;
+		evt_data.track.id = id;
+		m_tracklist_armed = 0;
+		m_callback(MENUSYSTEM_EVT_TRACK_DELETE_ONE, &evt_data);
+	} else {
+		m_tracklist_armed = entry_idx;
+	}
+
+	menusystem_update_values();
+	m_callback(MENUSYSTEM_EVT_REDRAW_REQUIRED, NULL);
+}
+
+
 void menusystem_init(menusystem_callback_t callback)
 {
 	m_callback = callback;
@@ -721,13 +899,13 @@ void menusystem_init(menusystem_callback_t callback)
 	m_main_menu.entries[MAIN_ENTRY_IDX_TRACKER].text = "Tracker";
 	m_main_menu.entries[MAIN_ENTRY_IDX_TRACKER].value[0] = '\0';
 
+	m_main_menu.entries[MAIN_ENTRY_IDX_TRACK].handler = menu_handler_main;
+	m_main_menu.entries[MAIN_ENTRY_IDX_TRACK].text = "Track >";
+	m_main_menu.entries[MAIN_ENTRY_IDX_TRACK].value[0] = '\0';
+
 	m_main_menu.entries[MAIN_ENTRY_IDX_GNSS_UTILS].handler = menu_handler_main;
 	m_main_menu.entries[MAIN_ENTRY_IDX_GNSS_UTILS].text = "Settings >";
 	m_main_menu.entries[MAIN_ENTRY_IDX_GNSS_UTILS].value[0] = '\0';
-
-	m_main_menu.entries[MAIN_ENTRY_IDX_APRS].handler = menu_handler_main;
-	m_main_menu.entries[MAIN_ENTRY_IDX_APRS].text = "APRS Config >";
-	m_main_menu.entries[MAIN_ENTRY_IDX_APRS].value[0] = '\0';
 
 	m_main_menu.entries[MAIN_ENTRY_IDX_INFO].handler = menu_handler_main;
 	m_main_menu.entries[MAIN_ENTRY_IDX_INFO].text = "Info >";
@@ -907,6 +1085,10 @@ void menusystem_init(menusystem_callback_t callback)
 	m_gnss_utils_menu.entries[ENTRY_IDX_EXIT].text = "<<< Back";
 	m_gnss_utils_menu.entries[ENTRY_IDX_EXIT].value[0] = '\0';
 
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_APRS_CONFIG].handler = menu_handler_gnss_utils;
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_APRS_CONFIG].text = "APRS Config >";
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_APRS_CONFIG].value[0] = '\0';
+
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE].handler = menu_handler_gnss_utils;
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE].text = "Keep GNSS powered";
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE].value[0] = '\0';
@@ -930,6 +1112,41 @@ void menusystem_init(menusystem_callback_t callback)
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].handler = menu_handler_gnss_utils;
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].text = "Inverted";
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].value[0] = '\0';
+
+	// prepare the track menu
+	m_track_menu.n_entries = TRACK_ENTRY_COUNT;
+	m_track_menu.entries = m_track_entries;
+
+	m_track_menu.entries[ENTRY_IDX_EXIT].handler = menu_handler_track;
+	m_track_menu.entries[ENTRY_IDX_EXIT].text = "<<< Back";
+	m_track_menu.entries[ENTRY_IDX_EXIT].value[0] = '\0';
+
+	m_track_menu.entries[TRACK_ENTRY_IDX_RECORDING].handler = menu_handler_track;
+	m_track_menu.entries[TRACK_ENTRY_IDX_RECORDING].text = "Recording";
+	m_track_menu.entries[TRACK_ENTRY_IDX_RECORDING].value[0] = '\0';
+
+	m_track_menu.entries[TRACK_ENTRY_IDX_LIST].handler = menu_handler_track;
+	m_track_menu.entries[TRACK_ENTRY_IDX_LIST].text = "Tracks >";
+	m_track_menu.entries[TRACK_ENTRY_IDX_LIST].value[0] = '\0';
+
+	m_track_menu.entries[TRACK_ENTRY_IDX_MEMORY].handler = menu_handler_track;
+	m_track_menu.entries[TRACK_ENTRY_IDX_MEMORY].text = "Memory used";
+	m_track_menu.entries[TRACK_ENTRY_IDX_MEMORY].value[0] = '\0';
+
+	m_track_menu.entries[TRACK_ENTRY_IDX_DELETE].handler = menu_handler_track;
+	m_track_menu.entries[TRACK_ENTRY_IDX_DELETE].text = "Delete all";
+	m_track_menu.entries[TRACK_ENTRY_IDX_DELETE].value[0] = '\0';
+
+	// the list of tracks (entries filled in by menusystem_update_values())
+	m_tracklist_menu.n_entries = 2;
+	m_tracklist_menu.entries = m_tracklist_entries;
+
+	m_tracklist_menu.entries[ENTRY_IDX_EXIT].handler = menu_handler_tracklist;
+	m_tracklist_menu.entries[ENTRY_IDX_EXIT].text = "<<< Back";
+	m_tracklist_menu.entries[ENTRY_IDX_EXIT].value[0] = '\0';
+	m_tracklist_menu.entries[1].handler = menu_handler_tracklist;
+	m_tracklist_menu.entries[1].text = "No tracks";
+	m_tracklist_menu.entries[1].value[0] = '\0';
 
 	m_active_menu = NULL;
 }
@@ -955,6 +1172,12 @@ void menusystem_input(menusystem_input_t input)
 			m_selected_entry++;
 			if(m_selected_entry >= m_active_menu->n_entries) {
 				m_selected_entry = 0;
+			}
+			if(m_track_delete_armed || m_tracklist_armed) {
+				// moved away from a delete entry: the question is withdrawn
+				m_track_delete_armed = false;
+				m_tracklist_armed = 0;
+				menusystem_update_values();
 			}
 			m_callback(MENUSYSTEM_EVT_REDRAW_REQUIRED, NULL);
 			break;

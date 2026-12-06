@@ -35,7 +35,7 @@ Nowe w tym forku:
 
 - **Konfigurator WWW** ([docs/index.html](docs/index.html)): znak, komentarz, symbol, radio LoRa z presetami
   (Polska, Europa, Wielka Brytania), opcje ramki, co ile ramek komentarz, strefa czasowa, jednostki, ekran
-  Circles, wysyłanie pozycji (SmartBeaconing). Zapisuje tylko to, co się zmieniło, odczytuje z powrotem do
+  Circles, wysyłanie pozycji (SmartBeaconing), zapis śladu. Zapisuje tylko to, co się zmieniło, odczytuje z powrotem do
   sprawdzenia; wszystko działa od razu (przy starszym firmware konfigurator mówi, co wymaga resetu). Działa ze strony w sieci, jako zainstalowana aplikacja, także offline (Android i PC), albo jako jeden
   plik dołączany do każdego wydania. Strona nie pobiera niczego z innych serwisów (czcionki są w niej); tylko
   zakładka Firmware pyta GitHuba o najnowsze wydanie.
@@ -50,6 +50,17 @@ Nowe w tym forku:
   bajtów. Wiadomość odebrana, zanim T-Echo znało czas, dostaje godzinę odebrania, gdy tylko zegar zostanie
   ustawiony (GNSS albo konfigurator). Nowa wiadomość pokazuje się od razu, także przy otwartym menu. Konfigurator
   pokazuje 20 najnowszych, starsze na życzenie, i czyta tylko to, co nowe.
+- **Zapis śladu** (menu *Track* albo konfigurator, zakładka *Track*): start i stop, **lista śladów** (początek,
+  dystans) i **kasowanie każdego śladu osobno** albo wszystkich, zajęta pamięć. Podczas zapisu GNSS zostaje
+  włączony (także przy wyłączonym trackerze), a T-Echo zapisuje punkt co 2 s w ruchu (po przejechaniu co najmniej
+  4 m), na postoju nic: około 16 000 punktów, około 9 godzin w ruchu, we własnym obszarze flasha (256 kB, osobno od
+  ustawień i wiadomości). Każdy ślad ma własne strony pamięci (po 255 punktów), więc skasowanie śladu zwalnia jego
+  pamięć; pełna pamięć kończy zapis. Reset nie przerywa zapisu, wyłączenie T-Echo go kończy. Na T-Echo: *Track →
+  Tracks* pokazuje ślady, najnowszy na górze; dwukrotne wciśnięcie śladu go kasuje. Konfigurator pokazuje te same
+  ślady i zapisuje każdy z nich albo wszystkie w jednym pliku jako **GPX** (aplikacje z mapami i planery tras,
+  np. Mapy.cz) albo **KML** (Google Earth; układ KML z T-Decka, więc T-Deck też go czyta). Reset albo dłuższy brak
+  fixu zaczyna nową część śladu. Menu
+  główne to teraz *Receiver, Tracker, Track, Settings, Info, Shutdown*; *APRS Config* przeniesione do *Settings*.
 - **GPS, GLONASS i BeiDou**: moduł GNSS (Quectel L76K) używa teraz także BeiDou – więcej satelitów, szybszy
   i pewniejszy fix. Ekran GNSS pokazuje dla każdego systemu satelity użyte, śledzone i widoczne.
 - **Ekran Circles**: Twoja pozycja w środku, północ u góry, do 4 okręgów odległości (domyślnie jeden, 25 km,
@@ -70,7 +81,7 @@ Nowe w tym forku:
   *Settings → Time zone*); w konfiguratorze dowolne przesunięcie, z czasem letnim UE lub bez. Ramki APRS
   zostają w UTC. Gdy T-Echo nie ma jeszcze czasu z GNSS, bierze czas telefonu albo komputera przy połączeniu
   konfiguratora; czas z GNSS ma pierwszeństwo.
-- **Menu *Settings*** (wcześniej *GNSS Utilities*): Keep GNSS powered, zimny restart GNSS, strefa czasowa,
+- **Menu *Settings*** (wcześniej *GNSS Utilities*): *APRS Config*, Keep GNSS powered, zimny restart GNSS, strefa czasowa,
   jednostki i **Bluetooth wł./wył.** (wyłączony: T-Echo nie jest widoczne, oszczędza trochę energii i zostaje
   wyłączone po restarcie). Menu przewija się, gdy ma więcej pozycji niż wierszy; *Info* pokazuje firmware i datę
   kompilacji w dwóch wierszach.
@@ -80,8 +91,8 @@ Nowe w tym forku:
   Symbol na mapie wybiera zestaw (pieszy, rower, samochód i inne pojazdy), także zmieniony w menu T-Echo.
 - **Odwrócone kolory** (białe na czarnym): menu *Settings → Inverted* albo konfigurator.
 - **Co ile ramek komentarz**: automatycznie (jak dotąd), w każdej ramce albo w co n-tej
-  (menu *APRS Config → Advanced → Comment*).
-- **Keep GNSS powered** jest pamiętane po wyłączeniu i resecie.
+  (menu *Settings → APRS Config → Advanced → Comment*).
+- **Keep GNSS powered** jest pamiętane po wyłączeniu i resecie; przełączone w konfiguratorze działa od razu.
 - **Polskie parametry LoRa-APRS**: aktualizacja z wersji z gałęzi `settings_for_poland` (434,855 MHz, SF9,
   CR 4/7) zachowuje te parametry modulacji zamiast wracać do SF12.
 - Poprawki oryginału: odśmiecanie pamięci flash z ustawieniami (ustawienia mogły przestać się zapisywać),
@@ -94,9 +105,10 @@ Nowe w tym forku:
 |:-:|:-:|:-:|:-:|
 | <img src="doc/screenshots/rendered/01_startup.png" width="190"><br>Ekran startowy | <img src="doc/screenshots/rendered/02_gnss_status.png" width="190"><br>Stan GNSS: GPS, GLONASS, **BeiDou** | <img src="doc/screenshots/rendered/03_tracker.png" width="190"><br>Tracker | <img src="doc/screenshots/rendered/04_rx_overview.png" width="190"><br>Odebrane ramki |
 | <img src="doc/screenshots/rendered/05_rx_detail.png" width="190"><br>Szczegóły ramki | <img src="doc/screenshots/rendered/06_clock_weather.png" width="190"><br>Zegar (czas lokalny) i poprawiona pogoda | <img src="doc/screenshots/rendered/07_circles.png" width="190"><br>**Circles** | <img src="doc/screenshots/rendered/08_messages.png" width="190"><br>**Messages** z paskiem przewijania |
-| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>PIN parowania Bluetooth | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Menu główne | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>**Settings**: strefa, jednostki, Bluetooth | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>APRS Config |
+| <img src="doc/screenshots/rendered/09_passkey.png" width="190"><br>PIN parowania Bluetooth | <img src="doc/screenshots/rendered/10_menu_main.png" width="190"><br>Menu główne | <img src="doc/screenshots/rendered/11_menu_gnss.png" width="190"><br>**Settings**: APRS Config, strefa, jednostki, Bluetooth | <img src="doc/screenshots/rendered/12_menu_aprs.png" width="190"><br>Settings → APRS Config |
 | <img src="doc/screenshots/rendered/13_menu_aprs_advanced.png" width="190"><br>Advanced z **Comment** | <img src="doc/screenshots/rendered/14_menu_info.png" width="190"><br>Info: firmware i kompilacja | <img src="doc/screenshots/rendered/15_bootloader.png" width="190"><br>**Aktualizacja firmware'u** | <img src="doc/screenshots/rendered/16_clock_weather_imperial.png" width="190"><br>Zegar i pogoda, **imperialne** |
-| <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperialne** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperialne** | | |
+| <img src="doc/screenshots/rendered/17_circles_imperial.png" width="190"><br>Circles, **imperialne** | <img src="doc/screenshots/rendered/18_tracker_imperial.png" width="190"><br>Tracker, **imperialne** | <img src="doc/screenshots/rendered/19_startup_inverted.png" width="190"><br>Ekran startowy, **odwrócone kolory** | <img src="doc/screenshots/rendered/20_circles_inverted.png" width="190"><br>Circles, **odwrócone kolory** |
+| <img src="doc/screenshots/rendered/21_menu_track.png" width="190"><br>**Track**: zapis, ślady, pamięć | <img src="doc/screenshots/rendered/22_menu_tracks.png" width="190"><br>**Tracks**: najnowszy na górze, 2× = kasuj | | |
 
 Obrazki rysuje [test/screens](test/screens) kodem rysującym samego firmware'u; znaki i pozycje są zmyślone.
 
@@ -120,9 +132,9 @@ T-Echo ma przycisk dotykowy na górze, przycisk w lewym dolnym rogu i reset w le
 
 ## Konfigurator WWW
 
-| | | | |
-|:-:|:-:|:-:|:-:|
-| <img src="doc/screenshots/web/web_settings.png" width="210"><br>Ustawienia | <img src="doc/screenshots/web/web_messages.png" width="210"><br>Wiadomości | <img src="doc/screenshots/web/web_calibration.png" width="210"><br>Kalibracja czujnika | <img src="doc/screenshots/web/web_firmware.png" width="210"><br>Firmware |
+| | | | | |
+|:-:|:-:|:-:|:-:|:-:|
+| <img src="doc/screenshots/web/web_settings.png" width="170"><br>Ustawienia | <img src="doc/screenshots/web/web_messages.png" width="170"><br>Wiadomości | <img src="doc/screenshots/web/web_track.png" width="170"><br>Ślad | <img src="doc/screenshots/web/web_calibration.png" width="170"><br>Kalibracja czujnika | <img src="doc/screenshots/web/web_firmware.png" width="170"><br>Firmware |
 
 1. **Sparuj raz** (zapis ustawień wymaga sparowanego połączenia; T-Echo pokazuje 6-cyfrowy PIN):
    - Windows: *Ustawienia → Bluetooth i urządzenia → Dodaj urządzenie → Bluetooth → „T-Echo …”* i wpisz PIN.
@@ -150,8 +162,8 @@ T-Echo ma przycisk dotykowy na górze, przycisk w lewym dolnym rogu i reset w le
    - `t-echo-lora-aprs-with-sd-….uf2` przy pierwszej instalacji, także z Meshtastic albo SoftRF
      (z SoftDevice S140 7.2.0),
    - `t-echo-lora-aprs-….uf2` przy aktualizacji tego albo oryginalnego firmware'u v1.x.
-4. T-Echo wgra plik i uruchomi się ponownie. Ustawienia, kalibracja i wiadomości zostają: leżą w obszarach flasha,
-   których bootloader nie rusza.
+4. T-Echo wgra plik i uruchomi się ponownie. Ustawienia, kalibracja, wiadomości i ślady zostają: leżą w obszarach
+   flasha, których bootloader nie rusza.
 5. Po pierwszej instalacji ustaw znak (konfigurator); bez znaku T-Echo nie nadaje.
 
 ## Budowanie
@@ -161,12 +173,12 @@ T-Echo ma przycisk dotykowy na górze, przycisk w lewym dolnym rogu i reset w le
   w nRF5 SDK.
 - Linux albo macOS: `GNU_INSTALL_ROOT=<xPack arm-none-eabi-gcc 9.3.1>/bin/ tools/build_release.sh` (te same
   pliki co skrypt dla Windows). Samo `make` buduje pliki ELF i HEX do wgrania przez SWD.
-- Testy: `make -C test/host` – wiadomości, dziennik wiadomości we flashu (symulowany, z zanikami zasilania
-  i pełnymi stronami), kalibracja i model nagrzewania, strefy czasowe (porównane z bazą IANA) i obliczenia
+- Testy: `make -C test/host` – wiadomości, dzienniki wiadomości i śladu we flashu (symulowane, z zanikami
+  zasilania, nieudanymi zapisami i pełną pamięcią), wysyłanie pozycji, kalibracja i model nagrzewania, strefy czasowe (porównane z bazą IANA) i obliczenia
   kalibracji w konfiguratorze (potrzebny kompilator C, Python 3 i Node.js).
 - Obrazki ekranów: `cd test/screens && make && mkdir -p out/raw && ./render_screens out` (potrzebny zlib).
 
-Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x10 i 0x20–0x27) jest opisany w [README.md](README.md)
+Interfejs ustawień Bluetooth (nowe identyfikatory 0x09–0x10 i 0x20–0x2A) jest opisany w [README.md](README.md)
 i [src/settings.h](src/settings.h).
 
 ## Sprzęt i zastrzeżenie

@@ -18,6 +18,8 @@
 #                    checked by check_wall_clock.py against the IANA database
 #   test_beacon      src/beacon.c: when the tracker sends a position report
 #                    (standard rules, SmartBeaconing, fixed interval, setting)
+#   test_tracklog    src/tracklog.c: track log in flash (simulated): points,
+#                    segments, reset, power loss, failed writes, full, delete
 #
 # Copyright (c) 2026 SP9TKN, MIT license (see COPYING).
 
@@ -53,7 +55,10 @@ $(OUT)/test_wall_clock: test_wall_clock.c ../../src/wall_clock.c | $(OUT)
 $(OUT)/test_beacon: test_beacon.c ../../src/beacon.c ../../src/utils.c | $(OUT)
 	$(CC) $(CFLAGS) -o $@ $^ -lm
 
-test: $(OUT)/test_messages $(OUT)/test_msglog $(OUT)/test_wx_calib $(OUT)/test_wall_clock $(OUT)/test_beacon
+$(OUT)/test_tracklog: test_tracklog.c ../../src/tracklog.c | $(OUT)
+	$(CC) $(CFLAGS) -DTRACKLOG_HOST_TEST -o $@ $^ -lm
+
+test: $(OUT)/test_messages $(OUT)/test_msglog $(OUT)/test_wx_calib $(OUT)/test_wall_clock $(OUT)/test_beacon $(OUT)/test_tracklog
 	$(OUT)/test_messages
 	$(OUT)/test_msglog
 	$(OUT)/test_wx_calib > $(OUT)/wx_calib.jsonl
@@ -62,6 +67,7 @@ test: $(OUT)/test_messages $(OUT)/test_msglog $(OUT)/test_wx_calib $(OUT)/test_w
 	$(OUT)/test_wall_clock > $(OUT)/wall_clock.txt
 	$(PYTHON) check_wall_clock.py $(OUT)/wall_clock.txt
 	$(OUT)/test_beacon
+	$(OUT)/test_tracklog
 
 clean:
 	rm -rf $(OUT)

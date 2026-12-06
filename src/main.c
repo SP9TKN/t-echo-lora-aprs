@@ -106,6 +106,8 @@
 #include "stations.h"
 #include "messages.h"
 #include "msglog.h"
+#include "tracklog.h"
+#include "app_util_platform.h"
 
 #include "aprs.h"
 
@@ -225,6 +227,19 @@ static uint64_t m_shutdown_start = 0;          // shutdown: wait (up to 5 s) unt
 static bool m_bootloader_requested = false;   // restart into the UF2 bootloader once the display shows the hint
 static uint64_t m_bootloader_request_time = 0;
 static bool m_msg_rx_hold = false;            // receiver switched on only to catch message acks
+
+// Track log (tracklog.c): commands from Bluetooth (SETTINGS_VIRTUAL_ID_TRACK) and the menu
+#define TRACK_CMD_START    1
+#define TRACK_CMD_STOP     2
+#define TRACK_CMD_DELETE   3      // all tracks
+#define TRACK_CMD_DELETE_ONE 4    // one track (its id)
+#define TRACK_LIST_MAX     10     // tracks per Bluetooth answer: 1 + 3 + 10 * 24 = 244 bytes
+#define TRACK_CHUNK_MAX    14     // records per Bluetooth answer: 1 + 9 + 14 * 16 = 234 bytes (ATT MTU 247)
+static bool     m_track_fast_conn = false;    // short connection interval requested for a track download
+static bool     m_track_fast_refused = false; // the phone did not take it (until the next connection)
+static volatile uint64_t m_track_dl_time = 0; // time of the last download request
+
+static void gnss_power_update(void);
 
 char m_passkey[6];
 
@@ -530,7 +545,7 @@ static void notify_wx_live(void)
 	memcpy(value + 28, &age_ms, sizeof(age_ms));
 
 	value[32] = SETTINGS_WX_LIVE_CAP2_BEACONING | SETTINGS_WX_LIVE_CAP2_APPLY_NOW | SETTINGS_WX_LIVE_CAP2_BEACON_NOW
-		| SETTINGS_WX_LIVE_CAP2_INVERT;
+		| SETTINGS_WX_LIVE_CAP2_INVERT | SETTINGS_WX_LIVE_CAP2_TRACK;
 
 	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
 			SETTINGS_VIRTUAL_ID_WX_LIVE, true, value, sizeof(value));
@@ -668,6 +683,83 @@ static void notify_receiver_state(void)
 }
 
 
+static uint32_t get_u32_le(const uint8_t *p)
+{
+	return (uint32_t)p[0] | ((uint32_t)p[1] << 8) | ((uint32_t)p[2] << 16) | ((uint32_t)p[3] << 24);
+}
+
+
+/* Track log status for the BLE client (see tracklog_status()). */
+static void notify_track_status(bool success)
+{
+	uint8_t value[TRACKLOG_STATUS_LEN];
+
+	tracklog_status(value, m_nmea_data.pos_valid);
+	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
+			SETTINGS_VIRTUAL_ID_TRACK, success, value, sizeof(value));
+}
+
+
+/* Start, stop, delete one track (id) or all. The track log is used from the main
+ * loop, Bluetooth and the buttons: each call runs undisturbed. */
+static ret_code_t track_command(uint8_t cmd, uint32_t id)
+{
+	uint32_t now = wall_clock_is_valid() ? (uint32_t)wall_clock_get_unix() : 0;
+	ret_code_t err;
+
+	CRITICAL_REGION_ENTER();
+	switch(cmd) {
+		case TRACK_CMD_START:  err = tracklog_start(now); break;
+		case TRACK_CMD_STOP:   err = tracklog_stop(now);  break;
+		case TRACK_CMD_DELETE: err = tracklog_delete();   break;
+		case TRACK_CMD_DELETE_ONE: err = tracklog_delete_track(id); break;
+		default:               err = NRF_ERROR_INVALID_PARAM; break;
+	}
+	CRITICAL_REGION_EXIT();
+
+	gnss_power_update(); // the recording needs the GNSS
+	return err;
+}
+
+
+/* Downloading a track: ask the phone for a short connection interval (about ten
+ * times faster); back to the normal parameters 3 s after the last request, see
+ * track_download_check(). */
+static void track_download_activity(void)
+{
+	m_track_dl_time = time_base_get();
+
+	if(m_track_fast_conn || m_track_fast_refused || m_conn_handle == BLE_CONN_HANDLE_INVALID) {
+		return;
+	}
+
+	ble_gap_conn_params_t fast = {
+		.min_conn_interval = MSEC_TO_UNITS(15, UNIT_1_25_MS),
+		.max_conn_interval = MSEC_TO_UNITS(30, UNIT_1_25_MS),
+		.slave_latency     = 0,
+		.conn_sup_timeout  = CONN_SUP_TIMEOUT,
+	};
+
+	if(ble_conn_params_change_conn_params(m_conn_handle, &fast) == NRF_SUCCESS) {
+		m_track_fast_conn = true;
+	}
+}
+
+
+/* Called once per second: the download is over, back to the normal connection parameters. */
+static void track_download_check(void)
+{
+	if(!m_track_fast_conn || time_base_get() - m_track_dl_time < 3000) {
+		return;
+	}
+
+	if(m_conn_handle == BLE_CONN_HANDLE_INVALID
+			|| ble_conn_params_change_conn_params(m_conn_handle, NULL) != NRF_ERROR_BUSY) {
+		m_track_fast_conn = false; // (NRF_ERROR_BUSY: tried again in a second)
+	}
+}
+
+
 /* Queue a message from the BLE client: data = "ADDRESSEE\0text". */
 static void handle_send_message(const uint8_t *data, size_t len)
 {
@@ -778,6 +870,54 @@ static void handle_virtual_setting_write(uint8_t id, const uint8_t *data, size_t
 				uint8_t queued = m_nmea_data.pos_valid ? 1 : 2; // 1: fix now, 2: waiting for a fix
 				tracker_beacon_now();
 				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, true, &queued, 1);
+			} else {
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, false, NULL, 0);
+			}
+			break;
+
+		case SETTINGS_VIRTUAL_ID_TRACK:
+			// [1] start, [2] stop, [3] delete all, [4, uint32 id] delete one track; answer: the status
+			if(len >= 1 && data[0] >= TRACK_CMD_START && data[0] <= TRACK_CMD_DELETE) {
+				notify_track_status(track_command(data[0], 0) == NRF_SUCCESS);
+			} else if(len >= 5 && data[0] == TRACK_CMD_DELETE_ONE) {
+				notify_track_status(track_command(TRACK_CMD_DELETE_ONE, get_u32_le(data + 1)) == NRF_SUCCESS);
+			} else {
+				notify_track_status(false);
+			}
+			break;
+
+		case SETTINGS_VIRTUAL_ID_TRACK_LIST:
+			// [first]: answer [tracks, first, count n, n entries of TRACKLOG_INFO_LEN bytes], oldest first
+			{
+				uint8_t value[3 + TRACK_LIST_MAX * TRACKLOG_INFO_LEN];
+				uint8_t first = (len >= 1) ? data[0] : 0;
+				uint8_t n = 0;
+
+				value[0] = tracklog_track_count();
+				value[1] = first;
+				while(n < TRACK_LIST_MAX && tracklog_track_info_bytes((uint8_t)(first + n), value + 3 + n * TRACKLOG_INFO_LEN)) {
+					n++;
+				}
+				value[2] = n;
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, true,
+						value, (uint16_t)(3 + n * TRACKLOG_INFO_LEN));
+			}
+			break;
+
+		case SETTINGS_VIRTUAL_ID_TRACK_DATA:
+			// [uint32 track id, uint32 index, (max. records)]: answer [track id, index, count n, n records]
+			if(len >= 8) {
+				uint8_t value[9 + TRACK_CHUNK_MAX * TRACKLOG_REC_LEN];
+				uint32_t track = get_u32_le(data);
+				uint32_t index = get_u32_le(data + 4);
+				uint8_t max = (len >= 9 && data[8] >= 1 && data[8] < TRACK_CHUNK_MAX) ? data[8] : TRACK_CHUNK_MAX;
+				int n = tracklog_read(track, index, value + 9, max);
+
+				memcpy(value, data, 8);
+				value[8] = (uint8_t)((n > 0) ? n : 0);
+				track_download_activity();
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, n >= 0,
+						value, (uint16_t)(9 + value[8] * TRACKLOG_REC_LEN));
 			} else {
 				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, false, NULL, 0);
 			}
@@ -997,6 +1137,9 @@ static void process_messages(void)
 	// new messages and final states into the flash log
 	msglog_process();
 
+	// a track download is over: normal connection parameters again
+	track_download_check();
+
 	// the old settings record is deleted once its messages are in the log
 	if(m_msg_old_record && msglog_idle()) {
 		if(settings_write(SETTINGS_ID_MESSAGES, NULL, 0) == NRF_SUCCESS) {
@@ -1056,6 +1199,8 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 				notify_messages_summary();
 			} else if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_RECEIVER) {
 				notify_receiver_state();
+			} else if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_TRACK) {
+				notify_track_status(true);
 			} else if(evt->params.setting.setting_id == SETTINGS_VIRTUAL_ID_VERSION) {
 				aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
 						SETTINGS_VIRTUAL_ID_VERSION, true, (const uint8_t*)VERSION, (uint16_t)strlen(VERSION));
@@ -1125,6 +1270,7 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 							memcpy(&flags, evt->params.setting.data, sizeof(flags));
 							aprs_set_config_flags(flags);
 							m_gnss_keep_active = (flags & APRS_FLAG_STARTUP_GNSS_KEEP) != 0;
+							gnss_power_update();
 							m_epaper_update_requested = true;
 							err_code = NRF_SUCCESS;
 						}
@@ -1477,6 +1623,9 @@ static void ble_evt_handler(ble_evt_t const * p_ble_evt, void * p_context)
 
 			periph_pwr_stop_activity(PERIPH_PWR_FLAG_CONNECTED);
 
+			m_track_fast_conn = false;
+			m_track_fast_refused = false;
+
 			if(m_display_state == DISP_STATE_PASSKEY) {
 				m_display_state = m_prev_display_state;
 				m_epaper_update_requested = true;
@@ -1494,6 +1643,22 @@ static void ble_evt_handler(ble_evt_t const * p_ble_evt, void * p_context)
 			// enable external peripherals
 			periph_pwr_start_activity(PERIPH_PWR_FLAG_LEDS);
 			periph_pwr_start_activity(PERIPH_PWR_FLAG_CONNECTED);
+
+			m_track_fast_conn = false;
+			m_track_fast_refused = false;
+			break;
+
+		case BLE_GAP_EVT_CONN_PARAM_UPDATE:
+			// a track download asked for a short interval, but the phone chose a long one:
+			// back to the normal parameters right away (ble_conn_params would otherwise
+			// keep asking and finally disconnect)
+			if(m_track_fast_conn && p_ble_evt->evt.gap_evt.params.conn_param_update.conn_params.max_conn_interval
+					> MSEC_TO_UNITS(30, UNIT_1_25_MS)) {
+				m_track_fast_refused = true;
+				if(ble_conn_params_change_conn_params(m_conn_handle, NULL) == NRF_SUCCESS) {
+					m_track_fast_conn = false;
+				}
+			}
 			break;
 
 		case BLE_GAP_EVT_PHY_UPDATE_REQUEST:
@@ -1568,14 +1733,57 @@ static void cb_voltage_monitor(int16_t *meas_millivolt, uint8_t bat_percent)
 	}
 }
 
+/* The GNSS is powered while the tracker runs, "Keep GNSS powered" is on or a
+ * track is recorded. */
+static bool gnss_needed(void)
+{
+	return m_gnss_keep_active || m_tracker_active || tracklog_is_recording();
+}
+
+static bool m_gnss_needed_applied = false; // gnss_needed() when the power was switched last
+
+/* Switch the GNSS on or off after one of the conditions above changed (from the
+ * main loop, Bluetooth and the buttons). */
+static void gnss_power_update(void)
+{
+	CRITICAL_REGION_ENTER();
+
+	bool needed = gnss_needed();
+	if(needed != m_gnss_needed_applied) {
+		m_gnss_needed_applied = needed;
+
+		// the GNSS is the main heat source inside the case (sensor correction model)
+		wx_calib_set_heating(needed, time_base_get());
+
+		if(needed) {
+			APP_ERROR_CHECK(gps_power_on());
+
+			// as the GPS is a major power drain, we increase the voltage monitor's
+			// update rate while it is on.
+			voltage_monitor_stop();
+			voltage_monitor_start(VOLTAGE_MONITOR_INTERVAL_ACTIVE);
+		} else {
+			APP_ERROR_CHECK(gps_power_off());
+
+			// GPS is off -> go to lower rate again
+			voltage_monitor_stop();
+			voltage_monitor_start(VOLTAGE_MONITOR_INTERVAL_IDLE);
+		}
+	}
+
+	CRITICAL_REGION_EXIT();
+}
+
+
 /**@brief Callback function for the GPS. */
 static void cb_gps(gps_evt_t evt, const nmea_data_t *data)
 {
 	switch(evt) {
 		case GPS_EVT_RESET_COMPLETE:
 			// tracker may have been activated by autostart, so we should not turn
-			// off in that case. The same applies to a restored "Keep GNSS powered".
-			if(!m_tracker_active && !m_gnss_keep_active) {
+			// off in that case. The same applies to a restored "Keep GNSS powered"
+			// and a track recording that continues after a reset.
+			if(!gnss_needed()) {
 				APP_ERROR_CHECK(gps_power_off());
 			}
 			break;
@@ -1592,6 +1800,21 @@ static void cb_gps(gps_evt_t evt, const nmea_data_t *data)
 				if(wall_clock_is_valid()) {
 					messages_fix_times((uint32_t)wall_clock_get_unix(), (uint32_t)(time_base_get() / 1000));
 				}
+			}
+
+			// track log: it decides itself whether this readout becomes a point
+			{
+				tracklog_fix_t fix = {
+					.valid = data->pos_valid,
+					.time  = wall_clock_is_valid() ? (uint32_t)wall_clock_get_unix() : 0,
+					.lat   = data->lat,
+					.lon   = data->lon,
+					.alt   = data->altitude,
+				};
+
+				CRITICAL_REGION_ENTER();
+				tracklog_fix(&fix);
+				CRITICAL_REGION_EXIT();
 			}
 
 			circles_redraw_check();
@@ -2146,8 +2369,6 @@ static void ble_set_enabled(bool on)
  */
 static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *data)
 {
-	bool gps_active_pre = m_gnss_keep_active || m_tracker_active;
-
 	bool gnss_cold_reboot_request = false;
 
 	switch(evt) {
@@ -2192,6 +2413,22 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 			m_gnss_keep_active = true; // power is required for cold restart
 			persist_gnss_keep_active(true); // the menu shows "on" now, keep it that way
 			gnss_cold_reboot_request = true;
+			break;
+
+		case MENUSYSTEM_EVT_TRACK_START:
+			(void)track_command(TRACK_CMD_START, 0);
+			break;
+
+		case MENUSYSTEM_EVT_TRACK_STOP:
+			(void)track_command(TRACK_CMD_STOP, 0);
+			break;
+
+		case MENUSYSTEM_EVT_TRACK_DELETE:
+			(void)track_command(TRACK_CMD_DELETE, 0);
+			break;
+
+		case MENUSYSTEM_EVT_TRACK_DELETE_ONE:
+			(void)track_command(TRACK_CMD_DELETE_ONE, data->track.id);
 			break;
 
 		case MENUSYSTEM_EVT_TIMEZONE_CHANGED:
@@ -2293,6 +2530,9 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 			m_epaper_update_requested = true;
 			m_epaper_force_full_refresh = true;
 
+			// switching off ends a track recording (a reset does not)
+			(void)track_command(TRACK_CMD_STOP, 0);
+
 			// put LoRa into low power mode
 			m_lora_rx_active = false;
 			m_tracker_active = false;
@@ -2308,27 +2548,7 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 			break;
 	}
 
-	bool gps_active_now = m_gnss_keep_active || m_tracker_active;
-
-	if(gps_active_now != gps_active_pre) {
-		// the GNSS is the main heat source inside the case (sensor correction model)
-		wx_calib_set_heating(gps_active_now, time_base_get());
-	}
-
-	if(gps_active_now && !gps_active_pre) {
-		APP_ERROR_CHECK(gps_power_on());
-
-		// as the GPS is a major power drain, we increase the voltage monitor's
-		// update rate while it is on.
-		voltage_monitor_stop();
-		voltage_monitor_start(VOLTAGE_MONITOR_INTERVAL_ACTIVE);
-	} else if(!gps_active_now && gps_active_pre) {
-		APP_ERROR_CHECK(gps_power_off());
-
-		// GPS is off -> go to lower rate again
-		voltage_monitor_stop();
-		voltage_monitor_start(VOLTAGE_MONITOR_INTERVAL_IDLE);
-	}
+	gnss_power_update();
 
 	if(gnss_cold_reboot_request) {
 		APP_ERROR_CHECK(gps_cold_restart());
@@ -2593,6 +2813,9 @@ static void apply_startup_settings(void)
 		m_ble_enabled = false;
 		m_advertising.adv_modes_config.ble_adv_on_disconnect_disabled = true;
 	}
+
+	// a track recording that continues after a reset needs the GNSS
+	gnss_power_update();
 }
 
 
@@ -2651,6 +2874,16 @@ int main(void)
 	m_msg_initialized = true;
 	messages_restore_saved();
 
+	// the track log in flash (a recording continues after a reset)
+	{
+		ret_code_t trk_err = tracklog_flash_init();
+		if(trk_err == NRF_SUCCESS) {
+			tracklog_init(&tracklog_nrf_flash);
+		} else {
+			NRF_LOG_ERROR("track log not available: 0x%08x", trk_err);
+		}
+	}
+
 	// Start execution.
 	NRF_LOG_INFO("LoRa-APRS started.");
 	application_timers_start();
@@ -2705,10 +2938,17 @@ int main(void)
 			m_shutdown_flags |= SHUTDOWN_FLAG_DISPLAY_CLEARED;
 		}
 
-		// handle shutdown (after the message log is written, at most 5 s)
+		// handle shutdown (after the message and track logs are written, at most 5 s)
 		if(m_shutdown_flags == SHUTDOWN_FLAG_ALL_SET
-				&& (msglog_idle() || time_base_get() - m_shutdown_start >= 5000)) {
+				&& ((msglog_idle() && tracklog_idle()) || time_base_get() - m_shutdown_start >= 5000)) {
 			sleep_mode_enter();
+		}
+
+		// track points and markers into the flash
+		{
+			CRITICAL_REGION_ENTER();
+			tracklog_process();
+			CRITICAL_REGION_EXIT();
 		}
 
 		epaper_loop();

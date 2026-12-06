@@ -6,8 +6,8 @@
  *   offline or when the network does not answer within 4 s.
  * - Everything else (GitHub API, firmware downloads) goes to the network.
  */
-const CACHE = 't-echo-configurator-v2';
-const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png',
+const CACHE = 't-echo-configurator-v3';
+const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './icon-maskable-512.png',
 	'./fonts/inter-latin.woff2', './fonts/inter-latin-ext.woff2',
 	'./fonts/space-grotesk-latin.woff2', './fonts/space-grotesk-latin-ext.woff2'];
 const TIMEOUT_MS = 4000;

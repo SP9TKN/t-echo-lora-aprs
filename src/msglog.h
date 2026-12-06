@@ -57,8 +57,8 @@
 #define MSGLOG_PAGES       8
 #define MSGLOG_SIZE        (MSGLOG_PAGES * MSGLOG_PAGE_SIZE)
 
-// Flash address: below it the application (the linker script ends the
-// application area there), above it free flash, the settings and the bootloader.
+// Flash address: below it the track log (tracklog.h) and the application,
+// above it free flash, the settings and the bootloader.
 #define MSGLOG_START       0xD8000
 
 /** Access to the log area (replaceable for tests). */

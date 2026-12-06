@@ -74,3 +74,26 @@ ret_code_t settings_query(settings_id_t id, uint8_t *data, size_t *data_len)
 
 	return NRF_ERROR_NOT_FOUND;
 }
+
+/* track log: what the menu shows (3 tracks, the newest one recording now, 8 % of the memory used) */
+#include "tracklog.h"
+bool    fake_track_recording = true;
+bool    tracklog_is_recording(void)  { return fake_track_recording; }
+bool    tracklog_is_full(void)       { return false; }
+uint8_t tracklog_used_percent(void)  { return 8; }
+
+static const tracklog_track_t fake_tracks[] = {
+	{1, 1796544180u, 1796547060u, 1312, 17450, 6, false}, // 4 Dec 2026, morning
+	{2, 1796569920u, 1796571300u,  420,  4180, 2, false}, // 4 Dec 2026, afternoon
+	{3, 1796630400u, 1796631000u,  180,  1260, 1, true},  // 5 Dec 2026, recording
+};
+uint8_t tracklog_track_count(void) { return (uint8_t)(sizeof(fake_tracks) / sizeof(fake_tracks[0])); }
+bool tracklog_track_info(uint8_t index, tracklog_track_t *info)
+{
+	if(index >= tracklog_track_count()) {
+		return false;
+	}
+	*info = fake_tracks[index];
+	info->recording = info->recording && fake_track_recording;
+	return true;
+}

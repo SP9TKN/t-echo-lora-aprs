@@ -84,6 +84,7 @@ SRC_FILES += \
   $(PROJ_DIR)/src/stations.c \
   $(PROJ_DIR)/src/messages.c \
   $(PROJ_DIR)/src/msglog.c \
+  $(PROJ_DIR)/src/tracklog.c \
   $(PROJ_DIR)/src/leds.c \
   $(PROJ_DIR)/src/buttons.c \
   $(PROJ_DIR)/src/aprs.c \
