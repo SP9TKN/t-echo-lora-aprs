@@ -4,6 +4,7 @@ Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-l
 
 ## New and changed features
 
+- TOCALL `APZTKN` from the experimental range instead of `APLETK`, at the request of the original author: `APLETK` identifies his firmware, which has no APRS messages.
 - Track recording: menu `Track` (`Recording` on/off, `Tracks` – the list, newest first, a track pressed twice is deleted, `Memory used`, `Delete all` – press twice) and tab `Track` in the configurator (the same list; GPX, KML and Delete for each track, all tracks in one file). While recording, the GNSS stays on and a point is stored every 2 s while moving (at least 4 m apart), nothing while standing; about 16 000 points in a flash area of their own (256 kB), every track on pages of its own (255 points each), so deleting a track frees its memory. A reset does not end the recording, switching off does; a full memory stops it. Virtual IDs `0x28` (status, start, stop, delete), `0x29` (list), `0x2A` (records); a shorter Bluetooth connection interval is requested while downloading. Files: GPX 1.1 or KML (one `gx:Track` per part, the layout of the T-Deck KML).
 - Main menu: `Receiver`, `Tracker`, `Track`, `Settings`, `Info`, `Shutdown`; `APRS Config` moved into `Settings`.
 - "Keep GNSS powered" written over Bluetooth switches the GNSS on or off at once (before, only the flag changed).

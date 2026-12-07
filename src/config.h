@@ -40,7 +40,11 @@
 // specific purpose. If you plan to release your own firmware based on my work,
 // please request an official TOCALL allocation for it here:
 // https://github.com/aprsorg/aprs-deviceid
-#define APRS_DESTINATION "APLETK"
+//
+// SP9TKN fork: APZTKN from the experimental range, at the request of the
+// original author. APLETK belongs to the original firmware (DL5TKL), which
+// has no APRS messages: the fork must not send it.
+#define APRS_DESTINATION "APZTKN"
 
 // APRS Comment to be inserted in your packets (keep it short!)
 #define APRS_COMMENT "T-Echo"

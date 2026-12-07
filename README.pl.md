@@ -93,6 +93,8 @@ Nowe w tym forku:
 - **Co ile ramek komentarz**: automatycznie (jak dotąd), w każdej ramce albo w co n-tej
   (menu *Settings → APRS Config → Advanced → Comment*).
 - **Keep GNSS powered** jest pamiętane po wyłączeniu i resecie; przełączone w konfiguratorze działa od razu.
+- **TOCALL APZTKN** (adres docelowy APRS, który identyfikuje firmware) z zakresu eksperymentalnego: *APLETK*
+  należy do oryginalnego firmware'u, który nie ma wiadomości APRS, więc fork go nie nadaje (na prośbę autora).
 - **Polskie parametry LoRa-APRS**: aktualizacja z wersji z gałęzi `settings_for_poland` (434,855 MHz, SF9,
   CR 4/7) zachowuje te parametry modulacji zamiast wracać do SF12.
 - Poprawki oryginału: odśmiecanie pamięci flash z ustawieniami (ustawienia mogły przestać się zapisywać),

@@ -90,6 +90,8 @@ New in this fork:
 - **Comment interval**: automatic (as before), in every frame or in every n-th frame
   (menu *Settings → APRS Config → Advanced → Comment*).
 - **Keep GNSS powered** is remembered after shutdown and reset; switched in the configurator, it applies at once.
+- **TOCALL APZTKN** (the APRS destination that identifies the firmware), from the experimental range: *APLETK* is
+  the original firmware's, which has no APRS messages, so the fork does not send it (at the request of its author).
 - **Polish LoRa-APRS parameters**: updating from a build of the `settings_for_poland` branch (434.855 MHz, SF9,
   CR 4/7) keeps these modulation parameters instead of falling back to SF12.
 - Fixes of the original firmware: flash garbage collection for the settings storage (settings could stop saving),
