@@ -268,7 +268,7 @@ static void setup(void)
 	// APRS
 	aprs_init();
 	aprs_set_source("N0CALL-7");
-	aprs_set_dest("APZTK1");
+	aprs_set_dest("APZTKN"); // the TOCALL of the fork (src/config.h)
 	aprs_set_icon('/', 'b');
 
 	// received packets (frames from test/display)
