@@ -62,6 +62,7 @@ bool     m_gnss_keep_active = false;
 char     m_passkey[6] = {'4', '2', '2', '3', '0', '5'};
 nmea_data_t m_nmea_data;
 bool     m_ble_enabled = true;
+uint8_t  m_backlight_mode = 0;
 bool     m_nmea_has_position = true;
 aprs_rx_raw_data_t m_last_undecodable_data = {"Th1s i5 pret7y b0rken!", 22, -120.0f, -10.23f, -42.0f};
 uint64_t m_last_undecodable_timestamp = 0;
@@ -386,8 +387,14 @@ int main(int argc, char **argv)
 
 	menusystem_enter();
 	menu_steps(4, true);   // Settings
-	menu_steps(4, false);  // select "Time zone"
+	menu_steps(3, false);  // select "Light"
 	shot("11_menu_gnss");
+
+	menusystem_enter();
+	menu_steps(4, true);   // Settings
+	menu_steps(2, true);   // Device config
+	menu_steps(3, false);  // select "Time zone"
+	shot("23_menu_device");
 
 	menusystem_enter();
 	menu_steps(4, true);   // Settings
@@ -431,6 +438,24 @@ int main(int argc, char **argv)
 	m_display_state = DISP_STATE_CIRCLES;
 	shot("20_circles_inverted");
 	display_set_inverted(false);
+
+	// Circles zoomed by touching: 140 % and 200 %, then back to 100 %
+	m_display_state = DISP_STATE_CIRCLES;
+	display_circles_zoom_step();
+	display_circles_zoom_step();
+	shot("24_circles_zoom_140");
+	display_circles_zoom_step();
+	display_circles_zoom_step();
+	display_circles_zoom_step();
+	shot("25_circles_zoom_200");
+	display_circles_zoom_step();
+
+	// a long message text scrolled a few steps (it scrolls by itself)
+	m_display_state = DISP_STATE_MESSAGES;
+	redraw_display(true);
+	display_messages_scroll_set(3);
+	shot("26_messages_scrolled");
+	display_messages_scroll_set(0);
 
 	return 0;
 }

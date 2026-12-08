@@ -155,6 +155,20 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
 .mi .txt{white-space:pre-wrap;word-break:break-word}
 .mi .st{font-size:13px}
 .empty-msg{color:var(--mute);text-align:center;padding:18px 6px;margin:0}
+/* descriptions of a card: behind its "i" button; warnings and states stay visible */
+.ibtn{display:inline-grid;place-items:center;width:30px;height:30px;margin:0 0 0 10px;padding:0;border-radius:50%;border:1px solid var(--acc);background:transparent;color:var(--acc);font:italic 700 16px/1 Georgia,"Times New Roman",serif;cursor:pointer;vertical-align:middle;flex:none}
+.ibtn[aria-expanded=true]{background:var(--acc);color:light-dark(#fff,#0d0d0d)}
+.ibtn:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+.card:not(.info) .hint:not([data-kind=warn]):not([data-kind=err]):not(.keep),.card:not(.info) .c small{display:none}
+.livehead h2{display:flex;align-items:center}
+.tlist,.hlist{display:flex;flex-direction:column;gap:8px;margin:0 0 14px}
+.titem,.hitem{border:1px solid var(--line);border-radius:10px;padding:8px 12px;background:var(--surf)}
+.titem .l1,.hitem .l1{display:flex;flex-wrap:wrap;gap:2px 12px;align-items:baseline}
+.titem .vals,.hitem .vals{font-size:14px;color:var(--mute);display:flex;flex-wrap:wrap;gap:0 14px;font-variant-numeric:tabular-nums}
+.titem .rowbtns{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.hitem .call{font:600 17px/1.2 "Space Grotesk",Inter,sans-serif}
+.hitem .cmt{font-size:14px;word-break:break-word;margin-top:2px}
+.hitem .vals b{color:var(--ink);font-weight:600}
 @media(max-width:760px){.multi{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:600px){.row2,.row2.even,.row3{grid-template-columns:minmax(0,1fr)}.row4{grid-template-columns:repeat(2,minmax(0,1fr))}.tile b{font-size:24px}}
 @media(max-width:430px){.tiles{grid-template-columns:minmax(0,1fr)}}
@@ -169,6 +183,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
   <nav class="wrap tabs" role="tablist">
     <button role="tab" id="t-ust" data-tab="ust" aria-selected="true">Settings</button>
     <button role="tab" id="t-msg" data-tab="msg" aria-selected="false">Messages</button>
+    <button role="tab" id="t-hrd" data-tab="hrd" aria-selected="false">Heard</button>
     <button role="tab" id="t-trk" data-tab="trk" aria-selected="false">Track</button>
     <button role="tab" id="t-kal" data-tab="kal" aria-selected="false">Sensor calibration</button>
     <button role="tab" id="t-fw" data-tab="fw" aria-selected="false">Firmware</button>
@@ -192,6 +207,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
       <label class="f"><span>Map symbol</span><select id="sym"></select></label>
       <label class="f" id="symOwnWrap" hidden><span>Custom symbol (2 characters)</span><input id="symOwn" maxlength="2" autocomplete="off" spellcheck="false" placeholder="/>"></label>
     </div>
+    <p class="hint">The symbol also chooses the SmartBeaconing preset: person on foot = Walking, bicycle = Bicycle, car and other vehicles = Car (see Position reports). The T-Echo shows it in its top line as a small walking person, bicycle or car; other symbols as their two characters.</p>
   </fieldset>
 
   <fieldset class="card"><legend>LoRa radio</legend>
@@ -273,7 +289,11 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
       <label class="f"><span>Units</span><select id="units"><option value="0">Metric: m, km, km/h, °C, hPa</option><option value="1">Imperial: ft, mi, mph, °F, inHg</option></select></label>
     </div>
     <p class="hint" id="unitsHint"></p>
-    <label class="c" id="dInvWrap"><input type="checkbox" id="dInv"><span>Inverted colors<small>white on black; also in the T-Echo menu: Settings → Inverted</small></span></label>
+    <label class="c" id="dInvWrap"><input type="checkbox" id="dInv"><span>Inverted colors<small>white on black; also in the T-Echo menu: Settings → Device config → Inverted</small></span></label>
+    <div class="row2">
+      <label class="f" id="lightWrap"><span>Display light</span><select id="light"><option value="0">Automatic: on for 3 s after a button</option><option value="1">Always on</option><option value="2">Off</option></select></label>
+    </div>
+    <p class="hint" id="lightHint"></p>
   </fieldset>
 
   <fieldset class="card" id="circCard"><legend>Circles screen</legend>
@@ -285,6 +305,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     </div>
     <div class="row3"><label class="f"><span>Stations heard in the last [min]</span><input id="circAge" inputmode="numeric" autocomplete="off" value="60"></label></div>
     <p class="hint" id="circHint"></p>
+    <p class="hint">On the T-Echo, the touch button zooms in by 20 % per touch up to 200 %, then back to 100 %; the callsigns grow with it. Stations heard without a position are only in the Heard tab.</p>
   </fieldset>
 </section>
 
@@ -293,7 +314,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
   <div class="card">
     <div class="livehead"><h2>Messages in the T-Echo</h2><span id="msgState" class="pill">not connected</span></div>
     <div class="msgwrap"><div class="msgs" id="msgList"><p class="empty-msg">Connect to the T-Echo to see its messages.</p></div><div class="mbar" id="msgBar" hidden><div class="mthumb" id="msgThumb" tabindex="0" role="scrollbar" aria-controls="msgList" aria-orientation="vertical" aria-label="Move through the messages" aria-valuemin="0" aria-valuemax="100" aria-valuenow="100"></div></div></div>
-    <p class="hint">The T-Echo keeps the 100 newest messages, also after a reset or switching off (newer firmware; older firmware: 16, of them 8 after a restart). The page shows the newest 20, older ones on request. Messages arrive only while its receiver is on.</p>
+    <p class="hint">The T-Echo keeps the 100 newest messages, also after a reset or switching off (newer firmware; older firmware: 16, of them 8 after a restart). The page shows the newest 20, older ones on request, and keeps reading them in the background while connected, so this tab opens at once. Messages arrive only while its receiver is on. On the T-Echo, a text longer than its line scrolls by itself after 2 s without a button.</p>
   </div>
   <div class="card">
     <h2>New message</h2>
@@ -307,6 +328,15 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
   </div>
 </section>
 
+<section id="tab-hrd" hidden>
+  <p class="banner" id="hrdUnsup" hidden>This firmware has no list of heard stations. Flash the firmware from <a href="https://github.com/SP9TKN/t-echo-lora-aprs/releases">github.com/SP9TKN/t-echo-lora-aprs</a> (December 2026 or newer).</p>
+  <div class="card">
+    <div class="livehead"><h2>Stations heard</h2><span id="hrdState" class="pill">not connected</span></div>
+    <div class="hlist" id="hrdList"><p class="empty-msg">Connect to the T-Echo to see the stations it heard.</p></div>
+    <p class="hint">The 24 stations the T-Echo heard most recently since it was switched on (receiver on), newest first; the list is read again every 10 s while this tab is open. For each station: the time of its last frame, how many frames were heard, the signal of the last one (RSSI, SNR), its path (digipeaters), comment, symbol and the last position it sent, with the distance and direction from the T-Echo while it has a GNSS fix. Stations that sent no position yet appear here but not on the Circles screen.</p>
+  </div>
+</section>
+
 <section id="tab-trk" hidden>
   <p class="banner" id="trkUnsup" hidden>This firmware has no track recording. Flash the firmware from <a href="https://github.com/SP9TKN/t-echo-lora-aprs/releases">github.com/SP9TKN/t-echo-lora-aprs</a> (December 2026 or newer).</p>
   <div class="card">
@@ -314,19 +344,18 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <p id="trkInfo">Connect to the T-Echo to see its tracks.</p>
     <div class="meter" aria-hidden="true"><div id="trkFill"></div></div>
     <div class="btns"><button id="btnTrkStart" class="btn" type="button" disabled>Start</button><button id="btnTrkStop" class="btn ghost" type="button" disabled>Stop</button></div>
-    <p class="hint">While recording, the GNSS stays on, also with the tracker off. The T-Echo stores a point every 2 s while moving (after at least 4 m), nothing while standing. About 16 000 points fit, about 9 hours on the move; every track takes memory in steps of 255 points. A full memory stops the recording. A reset does not end the recording, switching the T-Echo off does. The same in the T-Echo menu: Track.</p>
+    <p class="hint">While recording, the GNSS stays on, also with the tracker off. The T-Echo stores a point every 2 s while moving (after at least 4 m), nothing while standing. About 16 000 points fit, about 9 hours on the move; every track takes memory in steps of 255 points. A full memory stops the recording. A reset does not end the recording, switching the T-Echo off does. The same in the T-Echo menu: Track. The top line of the T-Echo shows a dot while it records and a square when it does not.</p>
   </div>
   <div class="card">
     <h2>Tracks in the T-Echo</h2>
-    <div class="scroll"><table class="tab trk" id="trkTab" hidden><thead><tr><th>Start</th><th>Duration</th><th>Distance</th><th>Points</th><th><span hidden>Actions</span></th></tr></thead><tbody></tbody></table></div>
+    <div class="tlist" id="trkTab" hidden></div>
     <p class="empty-msg" id="trkEmpty" hidden>No tracks in the T-Echo.</p>
     <div class="btns"><button id="btnTrkGpx" class="btn" type="button" disabled>Download all as GPX</button><button id="btnTrkKml" class="btn ghost" type="button" disabled>Download all as KML</button><button id="btnTrkDel" class="btn ghost danger" type="button" disabled>Delete all</button></div>
-    <p class="hint">Newest first. Each row: <b>GPX</b> or <b>KML</b> of that track, <b>Delete</b> only that track (its memory is free again). GPX: map apps and route planners (e.g. Mapy.cz); KML: Google Earth, the T-Deck reads it too. A reset or a longer time without a fix starts a new part of a track. Times are UTC in the files. Deleting cannot be undone. In the T-Echo menu: Track → Tracks (press a track twice to delete it), Track → Delete all.</p>
+    <p class="hint">Newest first. Under each track: <b>GPX</b> or <b>KML</b> of that track, <b>Delete</b> only that track (its memory is free again). GPX: map apps and route planners (e.g. Mapy.cz); KML: Google Earth, the T-Deck reads it too. A reset or a longer time without a fix starts a new part of a track. Times are UTC in the files. Deleting cannot be undone. In the T-Echo menu: Track → Tracks (press a track twice to delete it), Track → Delete all.</p>
   </div>
 </section>
 
 <section id="tab-kal" hidden>
-  <p class="lead">Correction table indexed by the temperature that the T-Echo's own sensor measures. Take the measurements with the <b>tracker on</b>: that is how the T-Echo will run, and it warms itself up. Between points the correction changes linearly.</p>
   <p class="banner" id="calUnsup" hidden>This firmware has no sensor calibration. Flash the firmware from <a href="https://github.com/SP9TKN/t-echo-lora-aprs/releases">github.com/SP9TKN/t-echo-lora-aprs</a>. You can prepare the table now and save it to a file.</p>
   <div class="card">
     <div class="livehead"><h2>Live readout</h2><span id="liveState" class="pill">not connected</span></div>
@@ -336,11 +365,12 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
       <div class="tile"><span>Sensor pressure</span><b id="lP">–</b><small id="lPc"></small></div>
     </div>
     <div class="fig spark"><svg id="spark" aria-label="Sensor temperature over the last 30 minutes"></svg></div>
-    <p class="hint" id="liveInfo">Connect to the T-Echo to see the readouts.</p>
+    <p class="hint keep" id="liveInfo">Connect to the T-Echo to see the readouts.</p>
   </div>
 
   <div class="card">
     <h2>Add a measurement point</h2>
+    <p class="hint">The correction table is indexed by the temperature that the T-Echo's own sensor measures. Take the measurements with the <b>tracker on</b>: that is how the T-Echo will run, and it warms itself up. Between points the correction changes linearly. Step by step: Help → How to take calibration measurements.</p>
     <div class="row3">
       <label class="f"><span>Reference thermometer [°C]</span><input id="refT" inputmode="decimal" autocomplete="off"></label>
       <label class="f"><span>Reference humidity [%] <small>optional</small></span><input id="refH" inputmode="decimal" autocomplete="off"></label>
@@ -357,7 +387,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
 
   <div class="card">
     <div class="livehead"><h2>Correction table</h2><span id="tabCount" class="pill">0/16 rows</span></div>
-    <p class="hint" id="calSync" hidden></p>
+    <p class="hint keep" id="calSync" hidden></p>
     <div class="checks">
       <label class="c"><input type="checkbox" id="cEn" checked><span>Calibration enabled<small>turn off to make the T-Echo show raw values</small></span></label>
       <label class="c"><input type="checkbox" id="cDew" checked><span>Humidity via dew point<small>recommended: after the temperature correction, humidity is recalculated physically</small></span></label>
@@ -404,7 +434,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <h3>First connection: pairing</h3>
     <p>Saving settings requires pairing. The T-Echo then shows 6 digits on its display.</p>
     <ul>
-      <li><b>The T-Echo is not in the list:</b> Bluetooth may be switched off in its menu: Settings → Bluetooth.</li>
+      <li><b>The T-Echo is not in the list:</b> Bluetooth may be switched off in its menu: Settings → Device config → Bluetooth.</li>
       <li><b>Android, Chrome:</b> click Connect and choose “T-Echo …”. On the first settings read the phone asks for the PIN; enter the digits from the T-Echo display. On Android the page has to be opened from an https:// address, a local file does not work there. Without internet: install it as an app, see “Offline use” below.</li>
       <li><b>Windows, Chrome or Edge:</b> pair once in the system: Settings → Bluetooth &amp; devices → Add device → Bluetooth → “T-Echo …”, enter the PIN from the T-Echo display. Then come back here and click Connect.</li>
       <li><b>iPhone:</b> Safari does not support Bluetooth on web pages. The Bluefy browser works.</li>
@@ -437,10 +467,10 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <p>The weather report goes out every 5 minutes, or as set in Position reports. Every frame occupies the channel (about 0.4 s at SF9): with many stations on one frequency, prefer longer intervals.</p>
     <p>The comment is not part of every frame. Automatic: at most every 10 minutes and only after more than 10 frames without it, at the latest after 60 minutes. With “every N-th frame” it is in the first position frame after the tracker starts and then in every N-th one. Weather reports never carry the comment.</p>
     <h3>Circles and Messages screens on the T-Echo</h3>
-    <p>The button that switches the screens now also shows <b>Circles</b> and <b>Messages</b> after the clock screen.</p>
+    <p>The side button switches the screens: GNSS, tracker, received packets, packet details, <b>Circles</b>, clock and weather, <b>Messages</b>. Only you switch them: a received packet does not change the screen (a new message for you still opens Messages).</p>
     <ul>
-      <li><b>Circles:</b> your position in the middle, north up, rings at the distances set under Settings → Circles screen (the largest ring sets the scale, the radii are shown top left). Stations the T-Echo heard (receiver on) appear as dots with their callsign; stations beyond the scale sit at the edge as hollow squares. Bottom left: your speed; bottom right: your heading as an arrow and in degrees (shown above walking speed). While the GNSS is on, the screen is refreshed every 15 s, and earlier when the heading changes by 15° or the speed by 3 km/h, at most every 10 s (each e-paper refresh costs energy).</li>
-      <li><b>Messages:</b> 8 lines = the 4 newest messages, two lines each. Line 1: “&gt;” sent or “&lt;” received, the callsign, the time and for sent messages the state (2/4 = second try, ok = confirmed, rej = rejected, fail = no answer). Line 2: the text, shortened if needed. The touch button shows the next 4 older messages (up to 100); the bar at the right edge shows where you are. A new message for you switches to this screen by itself.</li>
+      <li><b>Circles:</b> your position in the middle, north up, rings at the distances set under Settings → Circles screen (the largest ring sets the scale, the radii are shown top left). Stations the T-Echo heard (receiver on) appear as dots with their callsign; stations beyond the scale sit at the edge as hollow squares. Bottom left: your speed; bottom right: your heading as an arrow and in degrees (shown above walking speed). While the GNSS is on, the screen is refreshed every 15 s, and earlier when the heading changes by 15° or the speed by 3 km/h, at most every 10 s (each e-paper refresh costs energy); a new station is drawn with the next refresh. The touch button zooms in by 20 % per touch up to 200 % (the callsigns grow), then back to 100 %.</li>
+      <li><b>Messages:</b> 8 lines = the 4 newest messages, two lines each. Line 1: “&gt;” sent or “&lt;” received, the callsign, the time and for sent messages the state (2/4 = second try, ok = confirmed, rej = rejected, fail = no answer). Line 2: the text, shortened if needed. The touch button shows the next 4 older messages (up to 100); the bar at the right edge shows where you are. A text longer than its line scrolls by itself after 2 s without a button, three times, then it stays at the start. A new message for you switches to this screen by itself.</li>
     </ul>
     <h3>How to take calibration measurements</h3>
     <ol>
@@ -453,6 +483,14 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     </ol>
     <p>When Bluetooth does not reach (fridge, balcony), turn the calibration off, copy the raw values from the T-Echo weather screen into the “T-Echo” fields and add the row by hand.</p>
     <p>The warm-up time constant is the time in which the T-Echo covers about two thirds of its self-heating after the GNSS is switched on. You can read it from the temperature curve in the live readout.</p>
+    <h3>Top line of the T-Echo</h3>
+    <p>From the left: GNSS satellites (used/tracked/in view), the TX and RX boxes (dashed = off, black = transmitting or receiving), the track recorder (dot = recording, square = not), the map symbol in use (walking person, bicycle, car or its two characters) and the battery.</p>
+    <h3>Heard stations</h3>
+    <p>Tab <b>Heard</b>: the stations the T-Echo heard, with time, number of frames, signal, path, comment and position. The T-Echo keeps the 24 newest since it was switched on.</p>
+    <h3>Display light</h3>
+    <p>Settings tab, Display: automatic (on for 3 s after any button), always on or off. The same in the T-Echo menu: Settings → Light. “Always on” empties the battery noticeably faster.</p>
+    <h3>When the page is in the background</h3>
+    <p>The browser decides how long a page or app in the background keeps its Bluetooth connection; a phone often drops it after a few minutes. When you come back, the page connects again by itself to the same T-Echo (no device list), unless you pressed Disconnect. After the browser closed the page completely, press Connect again.</p>
     <h3>Track recording</h3>
     <p>Tab <b>Track</b> or the T-Echo menu <b>Track</b>: Start and Stop, the list of the tracks, the share of the memory used, Delete. The tracks stay in the T-Echo until you delete them, one by one or all together. Each row of the list saves that track as GPX or KML; the buttons below the list save all of them in one file on this device (the phone: Downloads folder). Recording keeps the GNSS on, so the battery lasts shorter, as with the tracker on.</p>
     <h3>Demo mode</h3>
@@ -496,10 +534,10 @@ const DEMO=location.hash.startsWith('#demo'), SELFTEST=location.hash==='#demo-te
 const SVC='00000001-b493-bb5d-2a6a-4682945c9e00';
 const U=n=>`0000${n}-b493-bb5d-2a6a-4682945c9e00`;
 const CH={call:U('0101'),cmt:U('0102'),sym:U('0103'),sel:U('0110'),rd:U('0111')};
-const ID={call:1,sym:2,cmt:3,pwr:4,flags:5,lastsym:6,freq:7,mod:8,cal:9,tz:10,cint:11,circ:12,units:13,beacon:15,invert:16,live:0x20,msgs:0x21,send:0x22,rx:0x23,ver:0x24,boot:0x25,setTime:0x26,beaconNow:0x27,trk:0x28,trkList:0x29,trkData:0x2A};
-const NAMES={1:'callsign',2:'symbol',3:'comment',4:'power',5:'packet options',6:'symbol',7:'frequency',8:'modulation',9:'calibration table',10:'time zone',11:'comment interval',12:'circles screen',13:'units'};
+const ID={call:1,sym:2,cmt:3,pwr:4,flags:5,lastsym:6,freq:7,mod:8,cal:9,tz:10,cint:11,circ:12,units:13,beacon:15,invert:16,light:17,live:0x20,msgs:0x21,send:0x22,rx:0x23,ver:0x24,boot:0x25,setTime:0x26,beaconNow:0x27,trk:0x28,trkList:0x29,trkData:0x2A,heard:0x2B};
+const NAMES={1:'callsign',2:'symbol',3:'comment',4:'power',5:'packet options',6:'symbol',7:'frequency',8:'modulation',9:'calibration table',10:'time zone',11:'comment interval',12:'circles screen',13:'units',15:'position reports',16:'inverted colors',17:'display light'};
 const CAP={tz:1,gnss:2,cint:4,heat:8,msg:16,circ:32,units:64,fw:128}; // byte 1 of the live readout (0x20): what the firmware supports
-const CAP2={beacon:1,applyNow:2,beaconNow:4,invert:8,track:16}; // byte 32 of the live readout: position report settings; power, packet options and an empty comment work without a reset
+const CAP2={beacon:1,applyNow:2,beaconNow:4,invert:8,track:16,backlight:32,heard:64}; // byte 32 of the live readout: position report settings; power, packet options and an empty comment work without a reset
 // position reports (setting 0x0F, src/beacon.h); presets after the SmartBeaconing of the CA2RXU LoRa APRS tracker
 const BCN_DEF={mode:0,slowRate:120,slowSpeed:5,fastRate:60,fastSpeed:40,minDist:100,turnTime:15,turnMin:12,turnSlope:60,standing:15,fixed:300,wx:5};
 const BCN_PRESETS=[
@@ -678,7 +716,7 @@ function progEnd(ok,text){
   $('#progFill').style.width='100%';$('#progTxt').textContent=text;PR.trail.push((ok?'ok: ':'error: ')+text);
   PR.hide=setTimeout(()=>{el.hidden=true;},ok?2000:8000);
 }
-const READ_STEPS=18;
+const READ_STEPS=19;
 
 /* ---------- Bluetooth ---------- */
 const S={device:null,ch:{},notif:false,dev:null,caps:0,calOK:false,calDev:null,hist:[],live:null,busy:false,connecting:false};
@@ -716,26 +754,44 @@ function updateButtons(){const c=connected()&&!S.busy&&!S.connecting;$('#btnBeac
   {const s=TRK.st,t=!!(c&&(S.caps2&CAP2.track)&&s&&!TRK.busy);
    $('#btnTrkStart').disabled=!t||!!(s.flags&TS.rec);$('#btnTrkStop').disabled=!t||!(s.flags&TS.rec);
    $('#btnTrkGpx').disabled=$('#btnTrkKml').disabled=!t||!s.points;$('#btnTrkDel').disabled=!t||!s.tracks;
-   for(const b of $$('#trkTab button'))b.disabled=!t||(b.dataset.act!=='del'&&b.closest('tr').querySelector('td:nth-child(4)').textContent==='0');}}
-function onDisc(){S.ch={};S.notif=false;S.calOK=false;setTimeout(renderCalSync,0);liveStop();msgStop();trkTimerStop();TRK.st=null;TRK.list=[];TRK.listKey='';TRK.cache={};setTimeout(()=>{renderTrk();renderTrkList();},0);MSG.list=[];MSG.changes=-1;renderMsgs();setConn('Disconnected','');log('Disconnected');renderLive();}
+   for(const b of $$('#trkTab button'))b.disabled=!t||(b.dataset.act!=='del'&&b.closest('.titem').dataset.points==='0');}}
+function onDisc(){S.ch={};S.notif=false;S.calOK=false;setTimeout(renderCalSync,0);liveStop();msgStop();trkTimerStop();hrdStop();TRK.st=null;TRK.list=[];TRK.listKey='';TRK.cache={};setTimeout(()=>{renderTrk();renderTrkList();renderHeard();},0);MSG.list=[];MSG.changes=-1;renderMsgs();setConn('Disconnected','');log('Disconnected');renderLive();
+  if(S.device&&!S.userDisc&&!S.connecting){setConn('Connection lost, reconnecting…','busy');scheduleReconnect();}}
+// a connection lost while the page was in the background (or out of range) comes back by itself: the same device, no chooser
+const RC={timer:null,tries:0};
+function scheduleReconnect(){if(RC.timer||!S.device||S.userDisc)return;RC.timer=setTimeout(()=>{RC.timer=null;reconnect();},DEMO?150:Math.min(30000,3000*(1+RC.tries)));}
+async function reconnect(){
+  if(connected()||S.connecting||!S.device||S.userDisc)return false;
+  if(document.hidden){scheduleReconnect();return false;} // tried again when the page is shown
+  RC.tries++;
+  try{await attach(S.device,true);RC.tries=0;log('Connected again to '+S.device.name);return true;}
+  catch(e){log('Reconnecting: '+e.message);S.connecting=false;if(!connected())setConn('Connection lost, reconnecting…','busy');scheduleReconnect();return false;}
+}
+async function attach(d,quiet){ // connect to this device and read everything (quiet: again after a drop, no progress bar)
+  S.connecting=true;setConn(quiet?'Reconnecting…':'Connecting…','busy');
+  if(!quiet)progStart('Connecting to '+d.name,READ_STEPS+2,SLOW_HINT);
+  S.device=d;if(S.listening!==d){d.addEventListener('gattserverdisconnected',onDisc);S.listening=d;}
+  const g=await d.gatt.connect();
+  if(!quiet)progStep('Opening the settings service');
+  const s=await g.getPrimaryService(SVC);
+  for(const k in CH) S.ch[k]=await s.getCharacteristic(CH[k]);
+  S.ch.rd.addEventListener('characteristicvaluechanged',onRd);
+  setConn('Reading settings…','busy');log('Connected to '+d.name);
+  await gq(()=>readAll(!quiet,quiet));
+  S.connecting=false;setConn('Connected: '+d.name,'ok');
+  if(curTab==='kal') liveStart();
+  if(curTab==='hrd') hrdStart();
+}
 async function connect(){
   if(!navigator.bluetooth){msg('This browser does not support Bluetooth.','err');return;}
+  S.userDisc=false;clearTimeout(RC.timer);RC.timer=null;RC.tries=0;
   S.connecting=true;setConn('Connecting…','busy');
   progStart('Choose the T-Echo in the browser window',0);
   try{
     const d=await navigator.bluetooth.requestDevice({filters:[{namePrefix:'T-Echo'}],optionalServices:[SVC]});
-    progStart('Connecting to '+d.name,READ_STEPS+2,SLOW_HINT);
-    S.device=d;d.addEventListener('gattserverdisconnected',onDisc);
-    const g=await d.gatt.connect();
-    progStep('Opening the settings service');
-    const s=await g.getPrimaryService(SVC);
-    for(const k in CH) S.ch[k]=await s.getCharacteristic(CH[k]);
-    S.ch.rd.addEventListener('characteristicvaluechanged',onRd);
-    setConn('Reading settings…','busy');log('Connected to '+d.name);
-    await gq(()=>readAll(true));
-    S.connecting=false;setConn('Connected: '+d.name,'ok');
+    MSG.changes=-1;MSG.list=[];MSG.count=0;MSG.limit=20;HRD.list=[];
+    await attach(d,false);
     progEnd(true,S.dev&&S.dev.auth?`Connected to ${d.name}, all settings read.`:`Connected to ${d.name}, but the radio settings need pairing (see Help).`);
-    if(curTab==='kal') liveStart();
   }catch(e){
     S.connecting=false;
     if(e.name==='NotFoundError'&&!connected()){setConn('Disconnected','');log('No device selected');progEnd(false,'No T-Echo selected.');return;}
@@ -743,7 +799,7 @@ async function connect(){
     msg('Connection error: '+e.message+authTip(e),'err');log('Error: '+e.message);progEnd(false,'Connection failed: '+e.message);
   }
 }
-async function readAll(steps){
+async function readAll(steps,keepEdits){
   const st=label=>{if(steps)progStep(label);};
   const d={};
   st('Reading the callsign');d.callFull=dec(await S.ch.call.readValue());
@@ -761,7 +817,7 @@ async function readAll(steps){
     d.auth=false;log('Radio settings not read: '+e.message);
     msg('Read the callsign, comment and symbol, but not the radio settings.'+(authTip(e)||' '+e.message),'warn');
   }
-  S.caps=0;S.caps2=0;d.tz=null;d.cint=null;d.circ=null;d.units=null;d.version=null;d.bcn=null;d.inv=null;
+  S.caps=0;S.caps2=0;d.tz=null;d.cint=null;d.circ=null;d.units=null;d.version=null;d.bcn=null;d.inv=null;d.light=null;
   if(d.auth){
     st('Reading the sensor and firmware features');
     const live=await selRead(ID.live);S.calOK=!!live;S.caps=live&&live.length>1?live[1]:0;S.caps2=live&&live.length>32?live[32]:0;
@@ -771,6 +827,7 @@ async function readAll(steps){
     st('Reading the circles screen');if(S.caps&CAP.circ) d.circ=decCirc(await selRead(ID.circ)); // nothing stored = 25 km
     st('Reading the units');if(S.caps&CAP.units){const un=await selRead(ID.units);d.units=un?un[0]:0;} // nothing stored = metric
     st('Reading the display colors');if(S.caps2&CAP2.invert){const iv=await selRead(ID.invert);d.inv=iv?iv[0]:0;} // nothing stored = normal
+    st('Reading the display light');if(S.caps2&CAP2.backlight){const lv=await selRead(ID.light);d.light=lv?lv[0]:0;} // nothing stored = automatic
     st('Reading the position reports');if(S.caps2&CAP2.beacon){const bc=await selRead(ID.beacon);d.bcn=decBeacon(bc)||{...BCN_DEF};} // nothing stored = standard
     st('Reading the firmware version');if(S.caps&CAP.fw){const v=await selRead(ID.ver);d.version=v?dec(v):null;}
     // the T-Echo takes the time of this device while it has no GNSS time yet (clock, times of messages)
@@ -783,9 +840,12 @@ async function readAll(steps){
     $('#calUnsup').hidden=S.calOK;
     log(`Settings read (calibration: ${S.calOK?'supported':'not in firmware'}, time zone: ${d.tz?tzName(d.tz):'not in firmware'}, comment: ${d.cint!=null?cintTxt(d.cint):'not in firmware'})`);
   }
-  S.dev=d;fillForm(d);
+  // after a lost connection, fields changed here and not saved yet stay as they are
+  const keep=keepEdits&&S.dev&&$$('.chg').length>0;
+  S.dev=d;if(keep)onFormInput();else fillForm(d);
   updateButtons();renderLive();renderCalCaps();renderCalSync();
-  MSG.changes=-1;MSG.list=[];MSG.count=0;MSG.limit=20;if(curTab==='msg'){renderMsgs();msgStart();}
+  // messages are read in the background from now on, so the Messages tab shows them at once
+  renderMsgs();msgStart();
   TRK.st=null;TRK.listKey='';if(curTab==='trk'){trkTimerStop();renderTrk();trkTimerStart();}
   renderFw();
 }
@@ -816,7 +876,7 @@ function tzVal(){const v=$('#tz').value;if(v!=='own'){const [o,r]=v.split(',').m
 const capOK=bit=>!(S.dev&&S.dev.auth)||!!(S.caps&bit);
 function formState(){
   const base=$('#call').value.trim().toUpperCase(), ssid=$('#ssid').value;
-  return {base,callFull:base+(ssid?'-'+ssid:''),cmt:cleanCmt($('#cmt').value),sym:symVal(),pwr:+$('#pwr').value,freq:freqHz(),mod:modVal(),flags:flagsVal(S.dev&&S.dev.auth?S.dev.flags:DEF.flags),tz:tzVal(),cint:+$('#cint').value,circ:circVal(),units:+$('#units').value,bcn:beaconVal(),inv:$('#dInv').checked?1:0};
+  return {base,callFull:base+(ssid?'-'+ssid:''),cmt:cleanCmt($('#cmt').value),sym:symVal(),pwr:+$('#pwr').value,freq:freqHz(),mod:modVal(),flags:flagsVal(S.dev&&S.dev.auth?S.dev.flags:DEF.flags),tz:tzVal(),cint:+$('#cint').value,circ:circVal(),units:+$('#units').value,bcn:beaconVal(),inv:$('#dInv').checked?1:0,light:+$('#light').value};
 }
 const tzEq=(a,b)=>!!a&&!!b&&a.off===b.off&&a.rule===b.rule;
 function setTz(z){
@@ -840,7 +900,7 @@ function fillForm(d){
     for(const k in FLAGBITS)$('#'+k).checked=!!(d.flags&FLAGBITS[k]);
     $('#digi').value=(d.flags&256)?((d.flags&512)?'3':'1'):'0';
   }
-  setTz(d.tz);setCint(d.cint);setCirc(d.circ);if(d.units!=null)$('#units').value=String(d.units);setBeacon(d.bcn);if(d.inv!=null)$('#dInv').checked=!!d.inv;
+  setTz(d.tz);setCint(d.cint);setCirc(d.circ);if(d.units!=null)$('#units').value=String(d.units);setBeacon(d.bcn);if(d.inv!=null)$('#dInv').checked=!!d.inv;if(d.light!=null)$('#light').value=String(d.light);
   onFormInput();
 }
 function detectPreset(){
@@ -864,10 +924,11 @@ function onFormInput(e){
   const f=formState();
   $('#symOwnWrap').hidden=$('#sym').value!=='own';
   $('#cmtCount').textContent=`${f.cmt.length}/32`;
-  $('#callHint').textContent=f.base?`Transmitted callsign: ${f.callFull}`:'Without a callsign the T-Echo does not transmit.';
+  $('#callHint').textContent=f.base?`Transmitted callsign: ${f.callFull}`:'Without a callsign the T-Echo does not transmit.';$('#callHint').dataset.kind=f.base?'':'warn';
   $('#call').classList.toggle('bad',!!f.base&&!(/^[A-Z0-9]{3,6}$/.test(f.base)&&/\d/.test(f.base)&&/[A-Z]/.test(f.base)));
   const fb=!fin(f.freq)||f.freq<150e6||f.freq>960e6;$('#freq').classList.toggle('bad',fb);
   const [sf,bw,cr,ld]=f.mod,ts=Math.pow(2,sf)/bwk(bw);
+  $('#radioHint').dataset.kind=(fb||f.freq<410e6||f.freq>525e6)?'warn':'';
   $('#radioHint').textContent=(fb?'Frequency outside 150–960 MHz. ':(f.freq<410e6||f.freq>525e6?'Note: the 433 MHz T-Echo has its antenna and filters for the 70 cm band. ':''))+
     `Symbol ${fmt(ts,ts<10?2:1)} ms, LDRO ${ld?'on':'off'}, a 50 B packet takes about ${fmt(toaMs(sf,bw,cr,ld,50)/1000,2)} s.`;
   $$('#fAlt,#fDao').forEach(el=>el.closest('.c').classList.toggle('off',$('#fCompress').checked));
@@ -885,8 +946,8 @@ function renderCaps(f){
   if(!okTz) h='This firmware has no time zone: the clock shows UTC. Flash the firmware from github.com/SP9TKN/t-echo-lora-aprs (December 2026 or newer).';
   else if(!f.tz) h='Enter an offset, e.g. +5:30, -3 or 2.';
   else{const n=tzAt(f.tz,Date.now()/1000);
-    h=`The T-Echo will now show ${n.hm} ${n.label}. Only the clock on the display; APRS packets always use UTC. Takes effect immediately, no reset. On the T-Echo: Settings → Time zone.`;}
-  $('#tzHint').textContent=h;
+    h=`The T-Echo will now show ${n.hm} ${n.label}. Only the clock on the display; APRS packets always use UTC. Takes effect immediately, no reset. On the T-Echo: Settings → Device config → Time zone.`;}
+  $('#tzHint').textContent=h;$('#tzHint').dataset.kind=(!okTz||!f.tz)?'warn':'';
   $('#cint').disabled=!okC;
   if(!okC) h='This firmware always uses the automatic comment interval.';
   else{
@@ -896,14 +957,17 @@ function renderCaps(f){
       (len?`With the comment (${len} characters) a 50 B frame takes ${fmt(withC/1000,2)} s instead of ${fmt(base/1000,2)} s. `:'The comment is empty, nothing is added. ')+
       'Takes effect immediately. On the T-Echo: Settings → APRS Config → Advanced → Comment.';
   }
-  $('#cintHint').textContent=h;
+  $('#cintHint').textContent=h;$('#cintHint').dataset.kind=okC?'':'warn';
   const okCi=capOK(CAP.circ),ce=okCi?circErr(f.circ):'';
   for(let i=1;i<=4;i++){$('#ring'+i).disabled=!okCi;$('#ring'+i).classList.toggle('bad',!!ce&&/ring/i.test(ce));}
   const okU=capOK(CAP.units);$('#units').disabled=!okU;
-  $('#unitsHint').textContent=okU?'For everything the T-Echo shows: GNSS, speed, distances, weather, Circles. APRS packets always use the APRS units. Takes effect immediately. Also in the T-Echo menu: Settings → Units (newer firmware).':'This firmware always shows metric units.';
+  $('#unitsHint').textContent=okU?'For everything the T-Echo shows: GNSS, speed, distances, weather, Circles. APRS packets always use the APRS units. Takes effect immediately. Also in the T-Echo menu: Settings → Device config → Units.':'This firmware always shows metric units.';$('#unitsHint').dataset.kind=okU?'':'warn';
   $('#circAge').disabled=!okCi;$('#circAge').classList.toggle('bad',!!ce&&/minutes/.test(ce));
   renderBeacon(f.bcn);
   const okI=cap2OK(CAP2.invert);$('#dInv').disabled=!okI;$('#dInvWrap').classList.toggle('off',!okI);$('#dInvWrap').title=okI?'':'This firmware has no inverted colors.';
+  const okL=cap2OK(CAP2.backlight);$('#light').disabled=!okL;$('#lightHint').dataset.kind=okL?'':'warn';
+  $('#lightHint').textContent=okL?'Automatic: the light goes on with any button and off 3 s later. Always on empties the battery noticeably faster. Takes effect immediately. Also in the T-Echo menu: Settings → Light.':'This firmware switches the light on for 3 s after a button, nothing to set.';
+  $('#circHint').dataset.kind=(!okCi||ce)?'warn':'';
   $('#circHint').textContent=!okCi?'This firmware has no Circles screen.':(ce||'Your position in the middle, north up; the largest ring sets the scale. Stations the T-Echo heard (receiver on) are shown with their callsign, those beyond the scale at the edge. 0 minutes = all stations. Takes effect immediately.');
 }
 function renderBeacon(b){
@@ -924,7 +988,7 @@ function renderBeacon(b){
       `Reports only after ${b.minDist} m from the last one; standing still: ${b.standing?'every '+b.standing+' min':'no reports'}. `+
       'The map symbol selects the preset: person on foot = Walking, bicycle = Bicycle, car, motorcycle, jeep, van, trucks or bus = Car, also when the symbol is changed on the T-Echo.';}
   if(ok&&!be) h+=` Weather report every ${b.wx} min (with the BME280 and “Weather report” on). The first fix after switching the tracker on is sent at once, and two transmissions are at least 15 s apart. Takes effect immediately.`;
-  $('#bHint').textContent=h;
+  $('#bHint').textContent=h;$('#bHint').dataset.kind=(!ok||be)?'warn':'';
 }
 // "Send position now": the tracker sends its position (and the weather report, if on) with the next fix
 async function beaconNow(){
@@ -950,6 +1014,7 @@ function markChanged(){
     if(d.circ){const ch=!circEq(f.circ,d.circ);for(let i=1;i<=4;i++)mark('#ring'+i,ch);mark('#circAge',ch);}
     if(d.units!=null)mark('#units',f.units!==d.units);
     if(d.inv!=null)mark('#dInv',f.inv!==d.inv);
+    if(d.light!=null)mark('#light',f.light!==d.light);
     if(d.bcn){mark('#bMode',f.bcn.mode!==d.bcn.mode);for(const k in BCN_INPUT)mark('#'+BCN_INPUT[k],f.bcn[k]!==d.bcn[k]);}}
 }
 async function saveSettings(){
@@ -966,6 +1031,7 @@ async function saveSettings(){
   if(unk||f.freq!==d.freq){jobs.push(['frequency',()=>writeSetting(ID.freq,le32(f.freq))]);later('frequency');}
   if(unk||!eqArr(f.mod,d.mod)){jobs.push(['modulation',()=>writeSetting(ID.mod,new Uint8Array(f.mod))]);later('modulation');}
   if(d.inv!=null&&f.inv!==d.inv) jobs.push(['inverted colors',()=>writeSetting(ID.invert,new Uint8Array([f.inv]))]); // works immediately
+  if(d.light!=null&&f.light!==d.light) jobs.push(['display light',()=>writeSetting(ID.light,new Uint8Array([f.light]))]); // works immediately
   if(d.bcn&&!beaconEq(f.bcn,d.bcn)) jobs.push(['position reports',()=>writeSetting(ID.beacon,encBeacon(f.bcn))]); // works immediately
   if(d.tz&&f.tz&&!tzEq(f.tz,d.tz)) jobs.push(['time zone',()=>writeSetting(ID.tz,encTz(f.tz))]); // works immediately
   if(d.cint!=null&&f.cint!==d.cint) jobs.push(['comment interval',()=>writeSetting(ID.cint,new Uint8Array([f.cint]))]); // works immediately
@@ -979,7 +1045,7 @@ async function saveSettings(){
     progStep('Checking what the T-Echo stored');
     let ok=false;
     for(let i=0;i<4&&!ok;i++){await sleep(300);await gq(()=>readAll(false));const e=S.dev;
-      ok=e.callFull===f.callFull&&e.cmt===f.cmt&&e.sym===f.sym&&(!e.auth||(e.pwr===f.pwr&&e.flags===f.flags&&e.freq===f.freq&&eqArr(e.mod,f.mod)&&(!e.tz||tzEq(e.tz,f.tz))&&(e.cint==null||e.cint===f.cint)&&(!e.circ||circEq(e.circ,f.circ))&&(e.bcn==null||beaconEq(e.bcn,f.bcn))&&(e.inv==null||e.inv===f.inv)&&(e.units==null||e.units===f.units)));}
+      ok=e.callFull===f.callFull&&e.cmt===f.cmt&&e.sym===f.sym&&(!e.auth||(e.pwr===f.pwr&&e.flags===f.flags&&e.freq===f.freq&&eqArr(e.mod,f.mod)&&(!e.tz||tzEq(e.tz,f.tz))&&(e.cint==null||e.cint===f.cint)&&(!e.circ||circEq(e.circ,f.circ))&&(e.bcn==null||beaconEq(e.bcn,f.bcn))&&(e.inv==null||e.inv===f.inv)&&(e.light==null||e.light===f.light)&&(e.units==null||e.units===f.units)));}
     if(!ok) throw new Error('after saving, the T-Echo returns different values than sent');
     if(reset.length) msg(`Saved and verified. Press reset on the T-Echo (top left button), this firmware applies only after a reset: ${[...new Set(reset)].join(', ')}.`,'warn');
     else msg(`Saved and verified: ${jobs.map(j=>j[0]).join(', ')}. Everything takes effect immediately, no reset needed.`,'ok');
@@ -1247,8 +1313,9 @@ async function msgOlder(){
   for(let i=from;i<to;i++){const e=await msgEntry(i);if(e)more.push(e);}
   MSG.list=MSG.list.concat(more);MSG.limit=Math.max(20,MSG.list.length);renderMsgs(true);
 }
-function msgStart(){if(MSG.timer||!connected()||!(S.caps&CAP.msg))return;gq(()=>msgPoll(true)).catch(e=>log('Messages: '+e.message));
-  MSG.timer=setInterval(()=>{if(connected()&&!S.busy)gq(()=>msgPoll(false)).catch(e=>log('Messages: '+e.message));},3000);}
+function msgStart(){if(MSG.timer||!connected()||!(S.caps&CAP.msg))return;gq(()=>msgPoll(!MSG.list.length)).catch(e=>log('Messages: '+e.message));
+  // every 3 s while the Messages tab is shown, every 15 s on the other tabs
+  let n=0;MSG.timer=setInterval(()=>{n++;if(curTab!=='msg'&&n%5)return;if(connected()&&!S.busy&&!S.connecting)gq(()=>msgPoll(false)).catch(e=>log('Messages: '+e.message));},3000);}
 function msgStop(){clearInterval(MSG.timer);MSG.timer=null;}
 function fmtMsgTime(e){return e.timeValid?new Date(e.time*1000).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):e.time===0xFFFFFFFF?'time unknown (from before a restart)':'time unknown (no GNSS time yet)';}
 function msgStateTxt(e){if(e.dir!==1)return '';return {1:`waiting for the confirmation (sent ${e.tries} of 4)`,2:'delivered, confirmed by the addressee',3:'rejected by the addressee',4:'no confirmation'}[e.state]||'';}
@@ -1417,7 +1484,7 @@ const ro=new ResizeObserver(()=>{drawCharts();drawSpark();});ro.observe($('#figT
 /* ---------- files ---------- */
 function profileObj(){const f=formState();return {format:'t-echo-lora-aprs-profile',version:1,callsign:f.base,ssid:$('#ssid').value,comment:f.cmt,symbol:f.sym,power:f.pwr,frequency_hz:f.freq,modulation:f.mod,flags:f.flags,
   timezone:f.tz?{offset_min:f.tz.off,eu_dst:f.tz.rule===1}:undefined,comment_every_n:f.cint,units:f.units===1?'imperial':'metric',circles:circErr(f.circ)?undefined:{rings_km:f.circ.rings,max_age_min:f.circ.age},
-  inverted:f.inv===1,
+  inverted:f.inv===1,light:['auto','on','off'][f.light],
   position_reports:beaconErr(f.bcn)?undefined:{mode:['standard','smart','fixed'][f.bcn.mode],slow_rate_s:f.bcn.slowRate,slow_speed_kmh:f.bcn.slowSpeed,fast_rate_s:f.bcn.fastRate,fast_speed_kmh:f.bcn.fastSpeed,
     min_distance_m:f.bcn.minDist,turn_time_s:f.bcn.turnTime,turn_min_deg:f.bcn.turnMin,turn_slope:f.bcn.turnSlope,standing_min:f.bcn.standing,fixed_interval_s:f.bcn.fixed,weather_min:f.bcn.wx}};}
 function loadProfile(o){
@@ -1429,7 +1496,7 @@ function loadProfile(o){
   const cc=o.circles&&Array.isArray(o.circles.rings_km)?{rings:o.circles.rings_km,age:o.circles.max_age_min??60}:undefined;
   const pr=o.position_reports,bc=pr&&typeof pr==='object'?{mode:Math.max(0,['standard','smart','fixed'].indexOf(pr.mode)),slowRate:pr.slow_rate_s,slowSpeed:pr.slow_speed_kmh,fastRate:pr.fast_rate_s,fastSpeed:pr.fast_speed_kmh,
     minDist:pr.min_distance_m,turnTime:pr.turn_time_s,turnMin:pr.turn_min_deg,turnSlope:pr.turn_slope,standing:pr.standing_min,fixed:pr.fixed_interval_s,wx:pr.weather_min}:undefined;
-  fillForm({callFull:o.callsign+(o.ssid?'-'+o.ssid:''),cmt:o.comment,sym:o.symbol,pwr:o.power,freq:o.frequency_hz,mod:o.modulation,flags:o.flags,tz:z,cint:ci,circ:cc,units:o.units==='imperial'?1:(o.units==='metric'?0:undefined),bcn:bc&&!beaconErr(bc)?bc:undefined,inv:typeof o.inverted==='boolean'?(o.inverted?1:0):undefined,auth:true});
+  fillForm({callFull:o.callsign+(o.ssid?'-'+o.ssid:''),cmt:o.comment,sym:o.symbol,pwr:o.power,freq:o.frequency_hz,mod:o.modulation,flags:o.flags,tz:z,cint:ci,circ:cc,units:o.units==='imperial'?1:(o.units==='metric'?0:undefined),bcn:bc&&!beaconErr(bc)?bc:undefined,inv:typeof o.inverted==='boolean'?(o.inverted?1:0):undefined,light:['auto','on','off'].includes(o.light)?['auto','on','off'].indexOf(o.light):undefined,auth:true});
   msg('Profile loaded. Check the fields and click “Save to T-Echo”.','ok');
 }
 function loadCalFile(text){
@@ -1501,8 +1568,10 @@ function renderTrk(){
 function renderTrkList(){
   const L=connected()&&(S.caps2&CAP2.track)?TRK.list.slice().reverse():[]; // newest first, as on the T-Echo
   $('#trkTab').hidden=!L.length;$('#trkEmpty').hidden=!!L.length||!connected()||!(S.caps2&CAP2.track);
-  $('#trkTab tbody').innerHTML=L.map(t=>`<tr data-id="${t.id}"><td>${trkWhen(t)}${t.rec?' <span class="tag">recording</span>':''}</td><td>${t.points?fmtDur(t.t1-t.t0):'–'}</td><td>${fmtKm(t.dist)}</td><td>${t.points}</td>`+
-    `<td><span class="rowbtns"><button class="btn ghost sm" type="button" data-act="gpx"${t.points?'':' disabled'}>GPX</button><button class="btn ghost sm" type="button" data-act="kml"${t.points?'':' disabled'}>KML</button><button class="btn ghost sm danger" type="button" data-act="del">Delete</button></span></td></tr>`).join('');
+  // one block per track: start, then duration, distance, points; its buttons on a line of their own (no sideways scrolling on a phone)
+  $('#trkTab').innerHTML=L.map(t=>`<div class="titem" data-id="${t.id}" data-points="${t.points}"><div class="l1"><b>${trkWhen(t)}</b>${t.rec?'<span class="tag">recording</span>':''}</div>`+
+    `<div class="vals"><span>${t.points?fmtDur(t.t1-t.t0):'–'}</span><span>${fmtKm(t.dist)}</span><span>${t.points} points</span></div>`+
+    `<div class="rowbtns"><button class="btn ghost sm" type="button" data-act="gpx"${t.points?'':' disabled'}>GPX</button><button class="btn ghost sm" type="button" data-act="kml"${t.points?'':' disabled'}>KML</button><button class="btn ghost sm danger" type="button" data-act="del">Delete</button></div></div>`).join('');
   updateButtons();
 }
 async function trkRun(bytes){
@@ -1629,16 +1698,82 @@ async function trkDownload(kind,id){ // all tracks, or the one with this id
   finally{TRK.busy=false;updateButtons();}
 }
 
+/* ---------- heard stations (Heard tab, virtual setting 0x2B, src/settings.h) ---------- */
+const HRD={list:[],total:0,at:0,timer:null,read:false};
+function parseHeard(e){
+  const dv=new DataView(e.buffer,e.byteOffset,80),txt=(a,n)=>{const b=e.subarray(a,a+n);let z=b.indexOf(0);if(z<0)z=n;return new TextDecoder('latin1').decode(b.subarray(0,z));};
+  const lat=dv.getInt32(22,true),lon=dv.getInt32(26,true),alt=dv.getInt16(30,true),dist=dv.getUint32(34,true),brg=dv.getUint16(38,true);
+  return {call:txt(0,10),unix:dv.getUint32(10,true),age:dv.getUint32(14,true),frames:dv.getUint16(18,true),rssi:dv.getInt8(20),snr:dv.getInt8(21)/4,
+    pos:lat!==-2147483648,lat:lat/1e7,lon:lon/1e7,alt:alt===-32768?null:alt,sym:e[32]&&e[33]?String.fromCharCode(e[32],e[33]):'',
+    dist:dist===0xFFFFFFFF?null:dist,brg:brg===0xFFFF?null:brg,via:txt(40,12),cmt:txt(52,28)};
+}
+async function hrdRead(){ // the list in pieces of 3 (80 bytes each), heard most recently first
+  if(!connected()||!(S.caps2&CAP2.heard))return;
+  const list=[];let first=0,total=0;
+  for(let k=0;k<12;k++){
+    const good=b=>(b[0]&0x7f)===ID.heard&&!(b[0]&0x80)&&b.length>=4&&b[2]===first&&b.length>=4+80*b[3];
+    let b=u8(await xfer(new Uint8Array([ID.heard,first])));
+    if(!good(b))b=u8(await S.ch.rd.readValue()); // notification cut by a small MTU: the whole answer
+    if(!good(b))throw new Error('the T-Echo sent a damaged list');
+    total=b[1];const n=b[3];
+    for(let i=0;i<n;i++)list.push(parseHeard(b.slice(4+80*i,84+80*i)));
+    first+=n;if(!n||first>=total)break;
+  }
+  HRD.list=list;HRD.total=total;HRD.at=Date.now();HRD.read=true;renderHeard();
+}
+function hrdStart(){if(HRD.timer||!connected()||!(S.caps2&CAP2.heard)){renderHeard();return;}gq(hrdRead).catch(e=>log('Heard: '+e.message));
+  HRD.timer=setInterval(()=>{if(connected()&&!S.busy&&!S.connecting)gq(hrdRead).catch(e=>log('Heard: '+e.message));},10000);}
+function hrdStop(){clearInterval(HRD.timer);HRD.timer=null;}
+const WINDS=['N','NNE','NE','ENE','E','ESE','SE','SSE','S','SSW','SW','WSW','W','WNW','NW','NNW'];
+function fmtAgo(s){s=Math.max(0,Math.round(s));return s<60?`${s} s ago`:s<3600?`${Math.floor(s/60)} min ago`:s<86400?`${Math.floor(s/3600)} h ${String(Math.floor(s%3600/60)).padStart(2,'0')} min ago`:`${Math.floor(s/86400)} d ago`;}
+function fmtDist(m){const imp=$('#units').value==='1';if(imp){const mi=m/1609.344;return mi<0.1?Math.round(m*3.28084)+' ft':mi.toFixed(mi<10?2:1)+' mi';}return m<1000?Math.round(m)+' m':(m/1000).toFixed(m<10000?2:1)+' km';}
+function fmtAlt(a){return $('#units').value==='1'?Math.round(a*3.28084)+' ft':a+' m';}
+function renderHeard(){
+  const c=connected(),sup=c&&!!(S.caps2&CAP2.heard),el=$('#hrdList'),st=$('#hrdState');
+  $('#hrdUnsup').hidden=!(c&&S.dev&&S.dev.auth&&!(S.caps2&CAP2.heard));
+  if(!c){st.textContent='not connected';st.dataset.kind='';el.innerHTML='<p class="empty-msg">Connect to the T-Echo to see the stations it heard.</p>';return;}
+  if(!sup){st.textContent='not in firmware';st.dataset.kind='err';el.innerHTML='<p class="empty-msg">This firmware has no list of heard stations.</p>';return;}
+  if(!HRD.read){st.textContent='reading…';st.dataset.kind='busy';return;}
+  st.textContent=HRD.total===1?'1 station':`${HRD.total} stations`;st.dataset.kind=HRD.total?'ok':'';
+  if(!HRD.list.length){el.innerHTML=`<p class="empty-msg">No stations heard yet.${MSG.rx?'':' The receiver of the T-Echo is off.'}</p>`;return;}
+  const since=(Date.now()-HRD.at)/1000;
+  el.innerHTML=HRD.list.map(h=>{
+    const sym=h.sym?(SYMS.find(x=>x[0]===h.sym)||[,''])[1]:'',when=h.unix?new Date(h.unix*1000).toLocaleString('en-GB',{day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'}):'';
+    const v1=[`<span><b>${esc(fmtAgo(h.age+since))}</b>${when?' · '+esc(when):''}</span>`,`<span>${h.frames} ${h.frames===1?'frame':'frames'}</span>`,`<span>RSSI ${h.rssi} dBm · SNR ${fmt(h.snr,h.snr%1?2:0)} dB</span>`];
+    const v2=[];
+    if(h.pos){if(h.dist!=null)v2.push(`<span><b>${esc(fmtDist(h.dist))}</b> ${WINDS[Math.round(h.brg/22.5)%16]} (${h.brg}°)</span>`);
+      v2.push(`<span>${h.lat.toFixed(5)}, ${h.lon.toFixed(5)}${h.alt!=null?' · '+esc(fmtAlt(h.alt)):''}</span>`);
+      v2.push(`<span><a href="https://www.openstreetmap.org/?mlat=${h.lat.toFixed(5)}&amp;mlon=${h.lon.toFixed(5)}#map=13/${h.lat.toFixed(5)}/${h.lon.toFixed(5)}" target="_blank" rel="noopener">map</a></span>`);}
+    else v2.push('<span>no position yet</span>');
+    if(h.via)v2.push(`<span>via ${esc(h.via)}</span>`);
+    return `<div class="hitem"><div class="l1"><span class="call">${esc(h.call)}</span>${h.sym?`<span class="vals">${esc(h.sym)}${sym?' '+esc(sym):''}</span>`:''}</div>`+
+      `<div class="vals">${v1.join('')}</div><div class="vals">${v2.join('')}</div>${h.cmt?`<div class="cmt">${esc(h.cmt)}</div>`:''}</div>`;}).join('');
+}
+
+/* ---------- descriptions behind the "i" button of each card ---------- */
+function initInfo(){
+  for(const c of $$('main .card:not(.help)')){
+    if(!c.querySelector('.hint:not(.keep),.c small'))continue;
+    const h=c.querySelector('legend,h2');if(!h||h.querySelector('.ibtn'))continue;
+    const b=document.createElement('button');b.type='button';b.className='ibtn';b.textContent='i';
+    b.setAttribute('aria-expanded','false');b.setAttribute('aria-label','Descriptions');b.title='Show the descriptions';
+    b.addEventListener('click',e=>{e.preventDefault();e.stopPropagation();const on=c.classList.toggle('info');b.setAttribute('aria-expanded',String(on));b.title=on?'Hide the descriptions':'Show the descriptions';});
+    h.append(b);
+  }
+}
+
 /* ---------- tabs and events ---------- */
 let curTab='ust';
 function showTab(t){curTab=t;for(const b of $$('.tabs button'))b.setAttribute('aria-selected',String(b.dataset.tab===t));
-  for(const x of ['ust','msg','trk','kal','fw','pom'])$('#tab-'+x).hidden=x!==t;$('#barUst').hidden=t!=='ust';$('#barKal').hidden=t!=='kal';
+  for(const x of ['ust','msg','hrd','trk','kal','fw','pom'])$('#tab-'+x).hidden=x!==t;$('#barUst').hidden=t!=='ust';$('#barKal').hidden=t!=='kal';
   if(t==='kal'){renderTable();renderLive();liveStart();}else liveStop();
-  if(t==='msg'){renderMsgs();msgStart();}else msgStop();
+  if(t==='msg'){renderMsgs(true);msgStart();if(connected()&&MSG.timer)gq(()=>msgPoll(false)).catch(e=>log('Messages: '+e.message));} // shown at once from what was read in the background
+  if(t==='hrd')hrdStart();else hrdStop();
   if(t==='trk'){renderTrk();renderTrkList();trkTimerStart();}else trkTimerStop();
   if(t==='fw'){renderFw();if(!FW.checked)checkRelease();}}
 $$('.tabs button').forEach(b=>b.addEventListener('click',()=>showTab(b.dataset.tab)));
-$('#btnConn').addEventListener('click',()=>{if(connected())S.device.gatt.disconnect();else connect();});
+$('#btnConn').addEventListener('click',()=>{if(connected()){S.userDisc=true;S.device.gatt.disconnect();}else if(RC.timer||S.device&&!S.userDisc&&!S.connecting&&$('#connState').dataset.kind==='busy'){S.userDisc=true;clearTimeout(RC.timer);RC.timer=null;setConn('Disconnected','');}else connect();});
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&S.device&&!connected()&&!S.userDisc)reconnect();});
 $('#btnRead').addEventListener('click',()=>{progStart('Reading settings',READ_STEPS+1,SLOW_HINT);
   gq(()=>readAll(true)).then(()=>{msg('Settings read from the T-Echo.','ok');progEnd(true,'Settings read.');}).catch(e=>{msg('Read error: '+e.message+authTip(e),'err');progEnd(false,'Reading failed: '+e.message);});});
 $('#btnSave').addEventListener('click',saveSettings);
@@ -1676,7 +1811,7 @@ $('#btnTrkGpx').addEventListener('click',()=>trkDownload('gpx'));
 $('#btnTrkKml').addEventListener('click',()=>trkDownload('kml'));
 $('#btnTrkDel').addEventListener('click',trkDelete);
 $('#trkTab').addEventListener('click',e=>{const b=e.target.closest('button[data-act]');if(!b||b.disabled)return;
-  const id=+b.closest('tr').dataset.id;if(b.dataset.act==='del')trkDeleteOne(id);else trkDownload(b.dataset.act,id);});
+  const id=+b.closest('.titem').dataset.id;if(b.dataset.act==='del')trkDeleteOne(id);else trkDownload(b.dataset.act,id);});
 $('#msgRx').addEventListener('change',e=>setRx(e.target.checked));
 $('#btnFwCheck').addEventListener('click',checkRelease);
 $('#btnBoot').addEventListener('click',restartBootloader);
@@ -1690,7 +1825,7 @@ fillForm({callFull:'',cmt:'',sym:'/.',pwr:DEF.pwr,flags:DEF.flags,freq:DEF.freq,
 if(!navigator.bluetooth){$('#noBtText').hidden=false;$('#noBtText').textContent='This browser does not support Bluetooth on web pages. Open the file in Chrome or Edge (Windows, Android). On iPhone use the Bluefy browser.';}
 else if(navigator.bluetooth.getAvailability&&!DEMO)navigator.bluetooth.getAvailability().then(a=>{if(!a){$('#noBtText').hidden=false;$('#noBtText').textContent='Bluetooth is turned off or not available on this device.';}});
 if(DEMO){$('#noBtText').hidden=false;$('#noBtText').textContent='Demo mode: a simulated T-Echo, nothing reaches a real device. Remove #demo from the address to go back.';}
-renderCalCaps();renderTable();renderLive();
+renderCalCaps();renderTable();renderLive();initInfo();
 /* ---------- offline use: service worker and "Install app" ---------- */
 let installEvt=null;
 function renderInstall(){
@@ -1712,8 +1847,8 @@ if(SELFTEST) selfTest();
 /* ---------- demo mode: simulated T-Echo following the firmware logic ---------- */
 function installMock(){
   const enc=s=>new TextEncoder().encode(s), M={flash:new Map(),call:'N0CALL-7',cmt:'demo',sym:'/>',rd:new Uint8Array([0]),last:0,notif:false,t0:performance.now(),writes:0,fixedLevel:null};
-  window.__mock=M;M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;M.caps2=CAP2.beacon|CAP2.applyNow|CAP2.beaconNow|CAP2.invert|CAP2.track;M.tracker=true;M.beacons=0;M.msgs=[];M.boot=false;M.version='v1.2-sp9tkn-261201-1200';M.changes=0;M.rx=false;M.seq=0;
-  const LMIN={1:3,2:2,3:0,4:1,5:4,6:2,7:4,8:4,9:4,10:4,11:1,12:12,13:1,15:17,16:1},LMAX={1:12,2:2,3:64,4:1,5:4,6:2,7:4,8:4,9:132,10:4,11:1,12:12,13:1,15:20,16:1};
+  window.__mock=M;M.caps=CAP.tz|CAP.gnss|CAP.cint|CAP.heat|CAP.msg|CAP.circ|CAP.units|CAP.fw;M.caps2=CAP2.beacon|CAP2.applyNow|CAP2.beaconNow|CAP2.invert|CAP2.track|CAP2.backlight|CAP2.heard;M.tracker=true;M.beacons=0;M.msgs=[];M.boot=false;M.version='v1.2-sp9tkn-261201-1200';M.changes=0;M.rx=false;M.seq=0;
+  const LMIN={1:3,2:2,3:0,4:1,5:4,6:2,7:4,8:4,9:4,10:4,11:1,12:12,13:1,15:17,16:1,17:1},LMAX={1:12,2:2,3:64,4:1,5:4,6:2,7:4,8:4,9:132,10:4,11:1,12:12,13:1,15:20,16:1,17:1};
   const put=(id,b)=>{const now=performance.now();if(now-M.last<25)return false;M.last=now;M.writes++;const o=new Uint8Array(Math.ceil(b.length/4)*4).fill(0xA5);o.set(b);M.flash.set(id,o);return true;};
   put(1,enc('N0CALL-7\0'));M.last=0;put(3,enc('demo\0'));M.last=0;put(2,enc('/>'));M.last=0;
   const rdL=[];
@@ -1731,6 +1866,7 @@ function installMock(){
     if(id===13)return d.length===1&&d[0]<=1;
     if(id===15){const b=decBeacon(d);return !!b&&b.mode<=2&&!beaconErr(b);}
     if(id===16)return d.length===1&&d[0]<=1;
+    if(id===17)return d.length===1&&d[0]<=2;
     return true;};
   const msgSummary=()=>{const b=new Uint8Array(8),dv=new DataView(b.buffer);b[0]=M.msgs.length;b[1]=M.msgs.filter(m=>m.dir===1&&m.state===1).length;dv.setUint32(2,M.changes,true);b[6]=(M.rx?1:0)|4;return b;};
   const msgEnc=i=>{M.reads=(M.reads||0)+1;const m=M.msgs[i];if(!m)return null;const e=new TextEncoder(),parts=[m.peer,m.msgno,m.text].map(x=>e.encode(x+'\0')),len=14+parts.reduce((a,x)=>a+x.length,0),b=new Uint8Array(len),dv=new DataView(b.buffer);
@@ -1741,6 +1877,16 @@ function installMock(){
     const m={seq:++M.seq,dir:1,state:1,tries:0,time:Math.floor(Date.now()/1000),peer:to,msgno:String(40+M.seq),text};M.msgs.unshift(m);M.changes++;if(!M.rx){M.rx=true;M.hold=true;}
     setTimeout(()=>{m.tries=1;M.changes++;},300);setTimeout(()=>{m.state=2;M.changes++;if(M.hold){M.rx=false;M.hold=false;}},1500);
     const r=new Uint8Array(4);new DataView(r.buffer).setUint32(0,m.seq,true);return [true,r];};
+
+  // heard stations as in src/stations.c (made-up stations, fictional callsigns)
+  M.heard=[{call:'N0CALL-9',age:42,frames:17,rssi:-97,snr:6.25,lat:50.07,lon:19.95,alt:230,sym:'/b',dist:1830,brg:58,via:'WIDE1-1',cmt:'on the way home'},
+    {call:'DB1XX-7',age:300,frames:3,rssi:-112,snr:-4.5,lat:50.10,lon:19.80,alt:null,sym:'/>',dist:11250,brg:302,via:'',cmt:''},
+    {call:'N0CALL-10',age:1260,frames:1,rssi:-105,snr:1,pos:false,sym:'',via:'',cmt:'status only'}];
+  const heardEnc=h=>{const b=new Uint8Array(80),dv=new DataView(b.buffer),t=new TextEncoder();b.set(t.encode(h.call).slice(0,10),0);
+    dv.setUint32(10,Math.floor(Date.now()/1000)-h.age,true);dv.setUint32(14,h.age,true);dv.setUint16(18,h.frames,true);dv.setInt8(20,h.rssi);dv.setInt8(21,Math.round(h.snr*4));
+    const pos=h.pos!==false;dv.setInt32(22,pos?Math.round(h.lat*1e7):-2147483648,true);dv.setInt32(26,pos?Math.round(h.lon*1e7):-2147483648,true);dv.setInt16(30,pos&&h.alt!=null?h.alt:-32768,true);
+    if(h.sym){b[32]=h.sym.charCodeAt(0);b[33]=h.sym.charCodeAt(1);}dv.setUint32(34,pos&&h.dist!=null?h.dist:0xFFFFFFFF,true);dv.setUint16(38,pos&&h.brg!=null?h.brg:0xFFFF,true);
+    b.set(t.encode(h.via).slice(0,11),40);b.set(t.encode(h.cmt).slice(0,27),52);return b;};
 
   // track log as in src/tracklog.c: every track has pages of its own (255 records each); the demo starts with one ride (made-up route)
   const T=M.trk={tracks:[],next:1,rec:null,del:false,fix:true,pages:64,first:false};M.trkReads=0;M.mtu=0;
@@ -1777,6 +1923,8 @@ function installMock(){
       const tid=u32(d.subarray(1)),i=u32(d.subarray(5)),max=Math.min(d[9]||14,14),tr=T.tracks.find(x=>x.id===tid);
       if(!tr){const b=new Uint8Array(9);b.set(d.subarray(1,9),0);return notify(id,false,b);}
       const n=Math.max(0,Math.min(max,tr.recs.length-i)),b=new Uint8Array(9+16*n);b.set(d.subarray(1,9),0);b[8]=n;for(let k=0;k<n;k++)b.set(tr.recs[i+k],9+16*k);return notify(id,true,b);}
+    if(id===0x2B&&(M.caps2&CAP2.heard)){M.heardReads=(M.heardReads||0)+1;const first=d[1]||0,n=Math.max(0,Math.min(3,M.heard.length-first)),b=new Uint8Array(3+80*n);
+      b[0]=M.heard.length;b[1]=first;b[2]=n;for(let k=0;k<n;k++)b.set(heardEnc(M.heard[first+k]),3+80*k);return notify(id,true,b);}
     if(d.length===1){if(id===0x20)return notify(id,true,live());if(id===0x21)return notify(id,true,msgSummary());if(id===0x23)return notify(id,true,new Uint8Array([M.rx?1:0]));if(id===0x24)return notify(id,true,enc(M.version));const v=M.flash.get(id);return notify(id,!!v,v||null);}
     if(id===0x21){const e=msgEnc(d[1]);return notify(id,!!e,e);}
     if(id===0x22){const [okS,r]=msgSend(d.slice(1));return notify(id,okS,okS?r:new Uint8Array([r]));}
@@ -1785,7 +1933,7 @@ function installMock(){
     if(id===0x25){if(d[1]!==0x57)return notify(id,false,null);M.boot=true;return notify(id,true,new Uint8Array([0x57]));}
     if(id===0x26){if(d.length<5)return notify(id,false,null);const taken=!M.clockValid;if(taken){M.clockValid=true;M.clockSet=d[1]|(d[2]<<8)|(d[3]<<16)|(d[4]<<24)>>>0;}return notify(id,true,new Uint8Array([taken?1:0]));}
     let data=d.slice(1);if(id===1||id===3){const z=data.indexOf(0);data=z>=0?data.slice(0,z+1):Uint8Array.from([...data,0]);}
-    if(!(id>=1&&id<=13||id===15&&(M.caps2&CAP2.beacon)||id===16&&(M.caps2&CAP2.invert))||!valid(id,data)||data.length<LMIN[id]||data.length>LMAX[id]||!put(id,data)){const v=M.flash.get(id);return notify(id,false,v||null);}
+    if(!(id>=1&&id<=13||id===15&&(M.caps2&CAP2.beacon)||id===16&&(M.caps2&CAP2.invert)||id===17&&(M.caps2&CAP2.backlight))||!valid(id,data)||data.length<LMIN[id]||data.length>LMAX[id]||!put(id,data)){const v=M.flash.get(id);return notify(id,false,v||null);}
     notify(id,true,data);};
   const mk=(u,o)=>Object.assign({uuid:u,async readValue(){await sleep(15);return new DataView(o.get().slice().buffer);},async writeValueWithResponse(b){await sleep(15);o.set(u8(b instanceof ArrayBuffer?new Uint8Array(b):b).slice());},
     async startNotifications(){M.notif=true;return this;},addEventListener(t,f){if(o.l)o.l.push(f);}},{});
@@ -1799,6 +1947,7 @@ function installMock(){
     [CH.rd]:mk(CH.rd,{get:()=>M.rd,set:()=>{},l:rdL}),
   };
   const dl=[],device={name:'T-Echo N0CALL-7',addEventListener(t,f){dl.push(f);},
+    drop(){device.gatt.connected=false;M.notif=false;dl.forEach(f=>f({}));}, // connection lost (out of range, page in the background)
     gatt:{connected:false,async connect(){await sleep(60);device.gatt.connected=true;return device.gatt;},disconnect(){device.gatt.connected=false;dl.forEach(f=>f({}));},
       async getPrimaryService(){return {async getCharacteristic(u){return chars[u];}};}}};
   Object.defineProperty(navigator,'bluetooth',{configurable:true,value:{async requestDevice(){await sleep(100);return device;},async getAvailability(){return true;}}});
@@ -1817,6 +1966,7 @@ async function selfTest(){
     ok($('#pwr').value==='4'&&$('#fCnt').checked&&$('#fAlt').checked&&!$('#fCompress').checked,'default power and flags');
     ok(S.caps===255&&$('#tz').value==='0,0'&&!$('#tz').disabled&&!$('#fGnss').disabled&&!$('#fGnss').checked,'firmware reports all features; UTC by default');
     ok(!$('#dInv').disabled&&!$('#dInv').checked,'inverted colors: off by default');
+    ok(!$('#light').disabled&&$('#light').value==='0'&&PR.trail.includes('Reading the display light'),'display light: automatic by default');
     ok((S.caps2&15)===15&&$('#bMode').value==='0'&&!$('#bMode').disabled&&$('#bWx').value==='5'&&$('#bSmart').hidden&&/original firmware/.test($('#bHint').textContent),'position reports: standard by default, weather every 5 min');
     ok($('#cint').value==='0'&&!$('#cint').disabled,'comment interval automatic by default');
     const at=(t,z)=>{const r=tzAt(z,t);return r.hm+' '+r.label;},CE={off:60,rule:1};
@@ -1878,9 +2028,20 @@ async function selfTest(){
     $('#fWx').checked=!$('#fWx').checked;onFormInput();ok(await saveSettings()&&/Press reset/.test($('#msg').textContent)&&$('#msg').dataset.kind==='warn','old firmware: reset asked for, highlighted');
     $('#fWx').checked=!$('#fWx').checked;onFormInput();await saveSettings();
     ok($('#dInv').disabled,'old firmware: inverted colors disabled');
-    M.caps2=CAP2.beacon|CAP2.applyNow|CAP2.beaconNow|CAP2.invert|CAP2.track;await gq(()=>readAll());ok(!$('#bMode').disabled&&!$('#btnBeaconNow').disabled,'new firmware again');
+    M.caps2=CAP2.beacon|CAP2.applyNow|CAP2.beaconNow|CAP2.invert|CAP2.track|CAP2.backlight|CAP2.heard;await gq(()=>readAll());ok(!$('#bMode').disabled&&!$('#btnBeaconNow').disabled,'new firmware again');
     $('#dInv').checked=true;onFormInput();ok(await saveSettings()&&M.flash.get(16)[0]===1&&/no reset/.test($('#msg').textContent)&&profileObj().inverted===true,'inverted colors on: stored, no reset');
     $('#dInv').checked=false;onFormInput();ok(await saveSettings()&&M.flash.get(16)[0]===0,'inverted colors off again');
+    setv('#light','1');onFormInput();ok($('#light').closest('.f').classList.contains('chg')&&await saveSettings()&&M.flash.get(17)[0]===1&&/display light/.test($('#msg').textContent)&&/no reset/.test($('#msg').textContent)&&profileObj().light==='on','display light always on: stored, no reset');
+    setv('#light','0');onFormInput();ok(await saveSettings()&&M.flash.get(17)[0]===0,'display light automatic again');
+    M.caps2&=~CAP2.backlight;await gq(()=>readAll());ok($('#light').disabled&&$('#lightHint').dataset.kind==='warn'&&validateForm(formState()).length===0,'older firmware: display light disabled, explained');
+    M.caps2|=CAP2.backlight;await gq(()=>readAll());ok(!$('#light').disabled,'display light back');
+    // descriptions behind the "i" buttons
+    {const card=$('#tzCard'),ib=card.querySelector('.ibtn'),hint=$('#unitsHint');
+     ok($$('main .card .ibtn').length>=12&&ib&&getComputedStyle(hint).display==='none'&&getComputedStyle($('#dInvWrap small')).display==='none','descriptions hidden behind the i buttons ('+$$('main .card .ibtn').length+' buttons)');
+     ib.click();ok(card.classList.contains('info')&&getComputedStyle(hint).display!=='none'&&ib.getAttribute('aria-expanded')==='true','i button shows the descriptions of its card');
+     ib.click();ok(getComputedStyle(hint).display==='none','and hides them again');
+     setv('#tz','own');setv('#tzOff','');onFormInput();ok(getComputedStyle($('#tzHint')).display!=='none'&&$('#tzHint').dataset.kind==='warn','a warning stays visible without the i button: '+$('#tzHint').textContent);
+     setv('#tz','60,1');onFormInput();ok(getComputedStyle($('#tzHint')).display==='none','normal hint hidden again');}
     ok(await beaconNow()&&M.beacons===1&&/sends its position .*now/.test($('#msg').textContent),'send position now: '+$('#msg').textContent);
     M.noFix=true;ok(await beaconNow()&&M.beacons===2&&/no GNSS fix yet/.test($('#msg').textContent)&&$('#msg').dataset.kind==='warn','send position now without a fix: '+$('#msg').textContent);M.noFix=false;
     M.tracker=false;ok(!(await beaconNow())&&M.beacons===2&&/tracker is off/.test($('#msg').textContent),'send position now: tracker off');M.tracker=true;
@@ -1913,6 +2074,7 @@ async function selfTest(){
     setv('#ring3','50');onFormInput();ok(validateForm(formState()).length===0,'valid again');
     ok(PR.trail.includes('Reading the circles screen'),'circles read during the settings read');
     // messages
+    ok(!!MSG.timer,'messages are read in the background after connecting');
     showTab('msg');await sleep(600);
     ok(/No messages yet/.test($('#msgList').textContent)&&/receiver off/.test($('#msgState').textContent),'messages: empty list, receiver off');
     ok(cleanMsg('Zażółć | test {1}~')==='Zazolc  test 1}','message text cleaned: '+cleanMsg('Zażółć | test {1}~'));
@@ -1943,6 +2105,9 @@ async function selfTest(){
       ok(L.scrollTop===0&&th.offsetTop===0,'dragging the handle to the top shows the oldest messages');
       th.dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}));ok(Math.abs(L.scrollTop-max)<2,'End key: back to the newest');
       showTab(back);}
+    {await sleep(1700);await gq(()=>msgPoll(false));showTab('ust');const n0=MSG.list.length;M.reads=0;showTab('msg');
+     ok($$('#msgList .mi').length===n0&&M.reads===0,'Messages tab shows the stored list at once (no message read on opening)');
+     await gq(()=>msgPoll(false));ok(M.reads===0,'nothing new: nothing read again');}
     M.reads=0;M.inject('N2CALL','fresh one');await gq(()=>msgPoll(false));
     ok(MSG.list[0].text==='fresh one'&&MSG.list.length===46&&M.reads<=3,'a new message is read alone ('+M.reads+' reads)');
     M.msgs[3].dir=1;M.msgs[3].state=1;M.msgs[3].tries=1;await gq(()=>msgPoll(true));
@@ -1950,6 +2115,29 @@ async function selfTest(){
     ok(MSG.list[3].state===2&&M.reads<=3,'confirmation of an older message updated ('+M.reads+' reads)');
     for(let i=0;i<70;i++)M.inject('N3CALL','cap '+i);
     ok(M.msgs.length===100,'mock keeps 100 like the T-Echo');
+    // heard stations
+    showTab('hrd');await sleep(300);
+    {const items=$$('#hrdList .hitem'),t=$('#hrdList').textContent;
+     ok(items.length===3&&/^3 stations$/.test($('#hrdState').textContent)&&/N0CALL-9/.test(items[0].textContent)&&/17 frames/.test(t)&&/RSSI -97 dBm · SNR 6\.25 dB/.test(t),'Heard: 3 stations, newest first, frames and signal: '+$('#hrdState').textContent);
+     ok(/1\.83 km ENE \(58°\)/.test(items[0].textContent)&&/50\.07000, 19\.95000 · 230 m/.test(items[0].textContent)&&/via WIDE1-1/.test(items[0].textContent)&&/on the way home/.test(items[0].textContent)&&/Bicycle/.test(items[0].textContent),'Heard: distance, direction, position, path, comment and symbol');
+     ok(/no position yet/.test(items[2].textContent)&&/status only/.test(items[2].textContent)&&/21 min ago/.test(items[2].textContent),'Heard: a station without a position');
+     ok(items[0].querySelector('a[href^="https://www.openstreetmap.org/?mlat=50.07000"]'),'Heard: map link');
+     ok(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'no sideways scrolling');}
+    {const keep=M.heard;M.heard=[];for(let i=0;i<24;i++)M.heard.push({call:'N'+i+'CALL',age:i*10,frames:i+1,rssi:-90-i,snr:i%5,lat:50+i/100,lon:19,alt:200,sym:'/[',dist:1000*i,brg:i*15,via:'',cmt:''});
+     M.heardReads=0;await gq(hrdRead);ok(HRD.list.length===24&&M.heardReads===8&&HRD.list[23].call==='N23CALL','Heard: 24 stations read in 8 pieces of 3');
+     M.mtu=100;M.heard=keep;await gq(hrdRead);ok(HRD.list.length===3,'Heard: small MTU (notifications cut), list read');M.mtu=0;
+     M.caps2&=~CAP2.heard;await gq(()=>readAll());renderHeard();ok(!$('#hrdUnsup').hidden&&/not in firmware/.test($('#hrdState').textContent),'older firmware: no Heard list, banner');
+     M.caps2|=CAP2.heard;await gq(()=>readAll());}
+    showTab('ust');
+    // connection lost (page in the background, out of range): back by itself, without the device list
+    {const dev=S.device;setv('#cmt','not saved yet');onFormInput();
+     dev.drop();ok(!connected()&&/reconnecting/.test($('#connState').textContent),'connection lost: '+$('#connState').textContent);
+     for(let i=0;i<200&&(!connected()||S.connecting);i++)await sleep(50);
+     ok(connected()&&S.device===dev&&/Connected/.test($('#connState').textContent),'connected again by itself: '+$('#connState').textContent);
+     ok($('#cmt').value==='not saved yet'&&$('#cmt').closest('.f').classList.contains('chg'),'a field changed before the drop stays changed');
+     setv('#cmt',S.dev.cmt);onFormInput();
+     S.userDisc=true;dev.gatt.disconnect();await sleep(400);ok(!connected()&&$('#connState').textContent==='Disconnected','Disconnect pressed: stays disconnected');
+     await connect();ok(connected(),'connected again with the button');}
     showTab('kal');await sleep(400);
     ok(S.calOK&&!!S.live&&S.live.present,'live readout works');
     ok(S.live.age<15000&&/from \d+ s ago/.test($('#liveInfo').textContent)&&!/from \d{4,} s ago/.test($('#liveInfo').textContent),'readout age sensible: '+S.live.age+' ms');
@@ -2011,10 +2199,12 @@ async function selfTest(){
     // ---- track recording (Track tab)
     {const T=M.trk;showTab('trk');await sleep(60);await gq(trkPoll);
      const wait=async c=>{for(let i=0;i<100&&!c();i++)await sleep(20);};
-     ok(TRK.st&&TRK.st.tracks===1&&TRK.st.points===180&&/^1 track, 180 points/.test($('#trkInfo').textContent)&&$('#trkState').textContent==='stopped'&&$$('#trkTab tbody tr').length===1,'status and list read: '+$('#trkInfo').textContent);
+     ok(TRK.st&&TRK.st.tracks===1&&TRK.st.points===180&&/^1 track, 180 points/.test($('#trkInfo').textContent)&&$('#trkState').textContent==='stopped'&&$$('#trkTab .titem').length===1,'status and list read: '+$('#trkInfo').textContent);
      ok(!$('#btnTrkStart').disabled&&$('#btnTrkStop').disabled&&!$('#btnTrkGpx').disabled&&!$('#btnTrkKml').disabled&&!$('#btnTrkDel').disabled&&$$('#trkTab button').length===3&&$$('#trkTab button').every(b=>!b.disabled),'buttons: start, downloads, delete and the row buttons on, stop off');
-     ok(await trkStartRec()&&T.rec&&(TRK.st.flags&TS.rec)&&$('#trkState').textContent==='recording'&&$$('#trkTab tbody tr').length===2&&/recording/.test($('#trkTab tbody tr').textContent),'start: recording, the new track on top of the list');
-     ok($$('#trkTab tbody tr:first-child button[data-act=gpx]')[0].disabled&&!$$('#trkTab tbody tr:first-child button[data-act=del]')[0].disabled,'new track without points: no GPX/KML yet, delete possible');
+     {const it=$('#trkTab .titem'),r1=it.querySelector('.l1').getBoundingClientRect(),rb=it.querySelector('.rowbtns').getBoundingClientRect();
+      ok(rb.top>=r1.bottom-1&&it.getBoundingClientRect().right<=document.documentElement.clientWidth+1,'track: buttons on a line under the track, no sideways scrolling');}
+     ok(await trkStartRec()&&T.rec&&(TRK.st.flags&TS.rec)&&$('#trkState').textContent==='recording'&&$$('#trkTab .titem').length===2&&/recording/.test($('#trkTab .titem').textContent),'start: recording, the new track on top of the list');
+     ok($$('#trkTab .titem:first-child button[data-act=gpx]')[0].disabled&&!$$('#trkTab .titem:first-child button[data-act=del]')[0].disabled,'new track without points: no GPX/KML yet, delete possible');
      T.fix=false;await gq(trkPoll);ok(/waiting for a GNSS fix/.test($('#trkState').textContent),'recording without a fix shown: '+$('#trkState').textContent);T.fix=true;
      {const tr=T.rec,t0=u32(tr.recs[0]);M.trkRide(tr,30,t0+10,1);M.trkRide(tr,20,t0+200,2);tr.recs[tr.recs.length-5][3]^=0x55;} // two parts, one record cut off
      ok(await trkStopRec()&&!T.rec&&T.tracks[1].recs[T.tracks[1].recs.length-1][14]===0x82,'stop: marker written');
@@ -2031,20 +2221,20 @@ async function selfTest(){
       const w=trs.reduce((a,t)=>a+t.getElementsByTagNameNS('*','when').length,0),c=trs.reduce((a,t)=>a+t.getElementsByTagNameNS('*','coord').length,0);
       ok(!x.getElementsByTagName('parsererror').length&&q('Folder').length===2&&q('Placemark').length===3&&trs.length===3&&w===229&&c===229,'KML (T-Deck layout): 2 folders, 3 gx:Track, 229 points with times');}
      ok(M.trkReads===reads,'the second file uses the downloaded records');
-     TRK.saved=null;$('#trkTab tbody tr:last-child button[data-act=gpx]').click();await wait(()=>TRK.saved&&!TRK.busy);saved=TRK.saved;
+     TRK.saved=null;$('#trkTab .titem:last-child button[data-act=gpx]').click();await wait(()=>TRK.saved&&!TRK.busy);saved=TRK.saved;
      ok(saved&&/^t-echo-track_N0CALL-\d+_\d{4}-\d\d-\d\d_\d{4}\.gpx$/.test(saved.n)&&new DOMParser().parseFromString(saved.t,'application/xml').getElementsByTagName('trkpt').length===180,'row GPX: the oldest track alone, '+(saved&&saved.n));
-     TRK.saved=null;$('#trkTab tbody tr:first-child button[data-act=kml]').click();await wait(()=>TRK.saved&&!TRK.busy);saved=TRK.saved;
+     TRK.saved=null;$('#trkTab .titem:first-child button[data-act=kml]').click();await wait(()=>TRK.saved&&!TRK.busy);saved=TRK.saved;
      {const x=saved&&new DOMParser().parseFromString(saved.t,'application/xml');
       ok(x&&x.getElementsByTagNameNS('*','Folder').length===1&&x.getElementsByTagNameNS('*','Placemark').length===2&&x.getElementsByTagNameNS('*','coord').length===49,'row KML: the newest track alone, 2 parts, 49 points');}
      TRK.cache={};TRK.listKey='';M.mtu=100;await gq(trkPoll);
-     ok($$('#trkTab tbody tr').length===2,'small MTU (notifications cut): list read');
+     ok($$('#trkTab .titem').length===2,'small MTU (notifications cut): list read');
      await trkDownload('gpx');M.mtu=0;
      ok(new DOMParser().parseFromString(TRK.saved.t,'application/xml').getElementsByTagName('trkpt').length===229,'small MTU: all points downloaded');
      const conf=window.confirm;let asked='';window.confirm=t=>{asked=t;return false;};
      ok(!(await trkDeleteOne(T.tracks[0].id))&&T.tracks.length===2&&/cannot be undone/.test(asked),'delete one track: asks first; cancelled = nothing deleted');
      window.confirm=()=>true;const keepId=T.tracks[1].id;
-     $('#trkTab tbody tr:last-child button[data-act=del]').click();await wait(()=>T.tracks.length===1&&$$('#trkTab tbody tr').length===1&&!TRK.busy);
-     ok(T.tracks.length===1&&T.tracks[0].id===keepId&&$$('#trkTab tbody tr').length===1&&TRK.st.tracks===1&&/deleted/.test($('#msg').textContent),'row Delete: the oldest track deleted, the other one kept');
+     $('#trkTab .titem:last-child button[data-act=del]').click();await wait(()=>T.tracks.length===1&&$$('#trkTab .titem').length===1&&!TRK.busy);
+     ok(T.tracks.length===1&&T.tracks[0].id===keepId&&$$('#trkTab .titem').length===1&&TRK.st.tracks===1&&/deleted/.test($('#msg').textContent),'row Delete: the oldest track deleted, the other one kept');
      ok(await trkDelete()&&T.tracks.length===0,'delete all confirmed');window.confirm=conf;
      await sleep(150);await gq(trkPoll);
      ok(TRK.st.tracks===0&&$('#btnTrkGpx').disabled&&$('#btnTrkDel').disabled&&$('#trkTab').hidden&&!$('#trkEmpty').hidden,'all deleted: empty list, downloads and delete off');

@@ -12,7 +12,8 @@ LIBS   += -lz -lm
 SRCS := render_screens.c fb_display.c fakes.c \
 	../../src/display.c ../../src/menusystem.c ../../src/aprs.c \
 	../../src/utils.c ../../src/fasttrigon.c ../../src/wall_clock.c \
-	../../src/wx_calib.c ../../src/messages.c ../../src/stations.c
+	../../src/wx_calib.c ../../src/messages.c ../../src/stations.c \
+	../../src/beacon.c
 
 render_screens: $(SRCS)
 	$(CC) -o $@ $(CFLAGS) $^ $(LIBS)

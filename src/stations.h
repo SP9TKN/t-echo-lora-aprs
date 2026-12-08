@@ -40,12 +40,42 @@
 #define CIRCLES_RADIUS_MIN    1      // 0.1 km
 #define CIRCLES_RADIUS_MAX    10000  // 1000 km
 
+#define STATIONS_VIA_LEN      12
+#define STATIONS_COMMENT_LEN  28
+
 typedef struct {
 	char     call[STATIONS_CALL_LEN];
+	bool     has_pos;    /**< lat/lon/alt are known (from a position report) */
 	float    lat;
 	float    lon;
-	uint64_t heard_ms;  /**< time_base time of the last position report */
+	float    alt;        /**< meters */
+	uint64_t heard_ms;   /**< time_base time of the last frame */
+	uint32_t heard_unix; /**< UNIX time of the last frame (0: the clock was not set) */
+	uint16_t frames;     /**< frames heard from this station */
+	float    rssi;       /**< of the last frame [dBm] */
+	float    snr;        /**< of the last frame [dB] */
+	char     table;      /**< symbol of the last position report */
+	char     symbol;
+	char     via[STATIONS_VIA_LEN];         /**< path of the last frame (digipeaters) */
+	char     comment[STATIONS_COMMENT_LEN]; /**< comment of the last frame */
 } station_t;
+
+/** One received frame for stations_heard(). */
+typedef struct {
+	const char *call;
+	bool        has_pos;
+	float       lat, lon, alt;
+	uint32_t    unix_time;  /**< 0: the clock is not set */
+	float       rssi, snr;
+	char        table, symbol;
+	const char *via;
+	const char *comment;
+} stations_rx_t;
+
+/**@brief A frame was heard: the entry of its station is updated (frames, signal, path,
+ * comment; position only from position reports) and moved to the top. A new station
+ * replaces the one heard longest ago if the list is full. */
+void stations_heard(const stations_rx_t *rx, uint64_t now_ms);
 
 /** Ring configuration (SETTINGS_ID_CIRCLES, little endian):
  *  [0]      number of rings (1..CIRCLES_MAX_RINGS)

@@ -38,6 +38,8 @@
 #include "stations.h"
 #include "messages.h"
 #include "time_base.h"
+#include "beacon.h"
+#include "tracklog.h"
 
 #include "epaper.h"
 
@@ -315,6 +317,79 @@ static void draw_text_fit(const char *text, uint8_t x, uint8_t baseline, uint16_
 }
 
 
+/* Messages screen: long texts scroll (see display_messages_scroll_set()). */
+static uint8_t m_msg_scroll_step = 0;
+static bool    m_msg_scroll_needed = false;
+static bool    m_msg_scroll_at_end = true;
+
+void display_messages_scroll_set(uint8_t step)
+{
+	m_msg_scroll_step = step;
+}
+
+bool display_messages_scroll_needed(void)
+{
+	return m_msg_scroll_needed;
+}
+
+bool display_messages_scroll_at_end(void)
+{
+	return m_msg_scroll_at_end;
+}
+
+/* Like draw_text_fit(), but a text that does not fit starts m_msg_scroll_step * 4
+ * characters later (".." in front), until its end is visible. */
+static void draw_text_scroll(const char *text, uint8_t x, uint8_t baseline, uint16_t max_w)
+{
+	char buf[MESSAGES_TEXT_MAX + 5];
+	size_t n = strlen(text);
+	if(n > MESSAGES_TEXT_MAX) {
+		n = MESSAGES_TEXT_MAX;
+	}
+
+	memcpy(buf, text, n);
+	buf[n] = '\0';
+	if(text_width16(buf) <= max_w) {
+		epaper_fb_move_to(x, baseline);
+		epaper_fb_draw_string(buf, EPAPER_COLOR_BLACK);
+		return;
+	}
+
+	m_msg_scroll_needed = true;
+
+	// the last start that still shows the end of the text
+	size_t last = n;
+	while(last > 0) {
+		buf[0] = '.';
+		buf[1] = '.';
+		memcpy(buf + 2, text + last - 1, n - last + 1);
+		buf[2 + n - last + 1] = '\0';
+		if(text_width16(buf) > max_w) {
+			break;
+		}
+		last--;
+	}
+
+	size_t start = (size_t)m_msg_scroll_step * 4;
+	if(start >= last) {
+		start = last;
+	} else {
+		m_msg_scroll_at_end = false;
+	}
+
+	if(start == 0) {
+		draw_text_fit(text, x, baseline, max_w);
+		return;
+	}
+
+	buf[0] = '.';
+	buf[1] = '.';
+	memcpy(buf + 2, text + start, n - start);
+	buf[2 + n - start] = '\0';
+	draw_text_fit(buf, x, baseline, max_w);
+}
+
+
 typedef struct {
 	int16_t l, t, r, b;
 } box_t;
@@ -375,26 +450,187 @@ static void thick_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t w
 }
 
 
+/* filled circle in the given color */
+static void draw_disc(int16_t cx, int16_t cy, int16_t r, uint8_t color)
+{
+	for(int16_t dy = -r; dy <= r; dy++) {
+		int16_t xo = (int16_t)(sqrtf((float)(r * r - dy * dy)) + 0.5f);
+		epaper_fb_fill_rect(cx - xo, cy + dy, cx + xo, cy + dy, color);
+	}
+}
+
+
+static void hline(int16_t x0, int16_t x1, int16_t y, uint8_t color)
+{
+	epaper_fb_fill_rect(x0, y, x1, y, color);
+}
+
+
+static void seg(int16_t x0, int16_t y0, int16_t x1, int16_t y1)
+{
+	epaper_fb_move_to(x0, y0);
+	epaper_fb_line_to(x1, y1, EPAPER_COLOR_BLACK);
+}
+
+
+/* The map symbol in the status line, centered on (cx, cy), at most 25 x 15 pixels:
+ * a walking person, a bicycle or a car for the symbols of the SmartBeaconing presets, else the
+ * symbol code. */
+static void draw_symbol_icon(int16_t cx, int16_t cy)
+{
+	char table, symbol;
+	aprs_get_icon(&table, &symbol);
+
+	switch(beacon_preset_for_symbol(table, symbol)) {
+		case BEACON_PRESET_WALK:
+			hline(cx - 1, cx, cy - 7, EPAPER_COLOR_BLACK);                        // head
+			epaper_fb_fill_rect(cx - 2, cy - 6, cx + 1, cy - 5, EPAPER_COLOR_BLACK);
+			hline(cx - 1, cx, cy - 4, EPAPER_COLOR_BLACK);
+			epaper_fb_fill_rect(cx - 1, cy - 3, cx, cy + 2, EPAPER_COLOR_BLACK);  // body
+			seg(cx - 1, cy - 2, cx - 4, cy + 1);                                   // arms
+			seg(cx - 1, cy - 1, cx - 4, cy + 2);
+			seg(cx, cy - 2, cx + 3, cy + 1);
+			seg(cx, cy - 1, cx + 3, cy + 2);
+			seg(cx - 1, cy + 2, cx - 4, cy + 7);                                   // legs
+			seg(cx, cy + 2, cx - 3, cy + 7);
+			seg(cx - 1, cy + 2, cx + 2, cy + 7);
+			seg(cx, cy + 2, cx + 3, cy + 7);
+			break;
+
+		case BEACON_PRESET_BIKE:
+			{
+				const int16_t wy = cy + 3; // axles
+				draw_ring(cx - 8, wy, 3, 4);                                       // wheels
+				draw_ring(cx + 8, wy, 3, 4);
+				seg(cx - 8, wy, cx - 1, wy);                                       // frame
+				seg(cx - 1, wy, cx + 5, wy - 6);
+				seg(cx + 5, wy - 6, cx - 4, wy - 6);
+				seg(cx - 4, wy - 6, cx - 8, wy);
+				seg(cx - 4, wy - 6, cx - 1, wy);
+				seg(cx + 5, wy - 6, cx + 8, wy);                                   // fork
+				seg(cx + 5, wy - 6, cx + 5, wy - 9);                               // handlebar
+				seg(cx + 4, wy - 9, cx + 7, wy - 9);
+				epaper_fb_fill_rect(cx - 6, wy - 8, cx - 3, wy - 7, EPAPER_COLOR_BLACK); // saddle
+			}
+			break;
+
+		case BEACON_PRESET_CAR:
+			for(int16_t i = 0; i < 4; i++) {                                       // cabin
+				hline(cx - 4 - i, cx + 4 + i, cy - 6 + i, EPAPER_COLOR_BLACK);
+			}
+			hline(cx - 9, cx + 10, cy - 2, EPAPER_COLOR_BLACK);                    // bonnet
+			epaper_fb_fill_rect(cx - 12, cy - 1, cx + 12, cy + 3, EPAPER_COLOR_BLACK); // body
+			hline(cx - 12, cx - 12, cy - 1, EPAPER_COLOR_WHITE);
+			hline(cx + 12, cx + 12, cy - 1, EPAPER_COLOR_WHITE);
+			for(int16_t i = 0; i < 3; i++) {                                       // windows
+				hline(cx - 4 - i, cx - 1, cy - 5 + i, EPAPER_COLOR_WHITE);
+				hline(cx + 1, cx + 4 + i, cy - 5 + i, EPAPER_COLOR_WHITE);
+			}
+			draw_disc(cx - 7, cy + 4, 4, EPAPER_COLOR_WHITE);                      // wheels in their arches
+			draw_disc(cx + 7, cy + 4, 4, EPAPER_COLOR_WHITE);
+			draw_disc(cx - 7, cy + 4, 3, EPAPER_COLOR_BLACK);
+			draw_disc(cx + 7, cy + 4, 3, EPAPER_COLOR_BLACK);
+			break;
+
+		default:
+			{
+				char code[3] = {table, symbol, '\0'};
+				int16_t w = epaper_fb_calc_text_width(code);
+				epaper_fb_move_to(cx - w / 2, cy + 6);
+				epaper_fb_draw_string(code, EPAPER_COLOR_BLACK);
+			}
+			break;
+	}
+}
+
+
+/* TX and RX in the status line: capitals of 8 x 6 pixels (bit 7 = left column) */
+static const uint8_t m_glyph_t[6] = {0xFF, 0xFF, 0x18, 0x18, 0x18, 0x18};
+static const uint8_t m_glyph_x[6] = {0xC3, 0x66, 0x3C, 0x3C, 0x66, 0xC3};
+static const uint8_t m_glyph_r[6] = {0xFE, 0xC3, 0xFE, 0xCC, 0xC6, 0xC3};
+
+static void draw_glyph8x6(int16_t x, int16_t y, const uint8_t *rows, uint8_t color)
+{
+	for(int16_t r = 0; r < 6; r++) {
+		for(int16_t c = 0; c < 8; c++) {
+			if(rows[r] & (0x80 >> c)) {
+				epaper_fb_fill_rect(x + c, y + r, x + c, y + r, color);
+			}
+		}
+	}
+}
+
+
+/* Circles screen zoom: 0 = 100 %, every step 20 % more, up to 200 %. */
+static uint8_t m_circles_zoom = 0;
+#define CIRCLES_ZOOM_STEPS 6
+
+void display_circles_zoom_step(void)
+{
+	m_circles_zoom = (uint8_t)((m_circles_zoom + 1) % CIRCLES_ZOOM_STEPS);
+}
+
+uint8_t display_circles_zoom_percent(void)
+{
+	return (uint8_t)(100 + 20 * m_circles_zoom);
+}
+
+/* A circle drawn only where it is on the screen below `top` (rings larger than the screen when zoomed). */
+static void draw_circle_clipped(int16_t cx, int16_t cy, int16_t r, int16_t top)
+{
+	int16_t x = r, y = 0, err = 1 - r;
+	while(x >= y) {
+		const int16_t px[8] = {cx + x, cx + y, cx - y, cx - x, cx - x, cx - y, cx + y, cx + x};
+		const int16_t py[8] = {cy + y, cy + x, cy + x, cy + y, cy - y, cy - x, cy - x, cy - y};
+		for(uint8_t k = 0; k < 8; k++) {
+			if(px[k] >= 0 && px[k] < EPAPER_WIDTH && py[k] > top && py[k] < EPAPER_HEIGHT) {
+				epaper_fb_set_pixel((uint8_t)px[k], (uint8_t)py[k], EPAPER_COLOR_BLACK);
+			}
+		}
+		y++;
+		if(err < 0) {
+			err += 2 * y + 1;
+		} else {
+			x--;
+			err += 2 * (y - x) + 1;
+		}
+	}
+}
+
+/* Height of capital letters above the baseline in the font set now (with the text scale). */
+static int16_t font_ascent(const GFXfont *font, uint8_t scale)
+{
+	return (int16_t)(-font->glyph['W' - font->first].yOffset * scale);
+}
+
 static void draw_circles_screen(uint8_t top)
 {
 	const circles_config_t *cfg = circles_get();
 	char s[48];
 	char tmp[12];
 
-	// the largest ring fills the height below the status line, a few pixels from the edges
+	// the largest ring fills the height below the status line, a few pixels from the edges;
+	// zoomed in, the rings grow and the outer ones leave the screen
 	const int16_t cx = EPAPER_WIDTH / 2;
 	const int16_t cy = top + (EPAPER_HEIGHT - top) / 2;
 	const int16_t r_area = (EPAPER_HEIGHT - top) / 2 - 4;
 
 	float r_max_km = cfg->radius_100m[cfg->n_rings - 1] * 0.1f;
-	float px_per_km = (float)r_area / r_max_km;
+	float px_per_km = (float)r_area / r_max_km * (1.0f + 0.2f * m_circles_zoom);
 
 	for(uint8_t i = 0; i < cfg->n_rings; i++) {
-		int16_t r = (int16_t)(cfg->radius_100m[i] * 0.1f * px_per_km + 0.5f);
-		if(r >= 2) {
-			epaper_fb_move_to(cx, cy);
-			epaper_fb_circle((uint8_t)r, EPAPER_COLOR_BLACK);
+		float rf = cfg->radius_100m[i] * 0.1f * px_per_km + 0.5f;
+		if(rf >= 2.0f && rf < 400.0f) {
+			draw_circle_clipped(cx, cy, (int16_t)rf, top);
 		}
+	}
+
+	if(m_circles_zoom) {
+		// zoomed in, the rings run through the corners: clear the places of the texts
+		epaper_fb_fill_rect(0, top + 1, 62, top + 39, EPAPER_COLOR_WHITE);                         // scale and zoom
+		epaper_fb_fill_rect(EPAPER_WIDTH - 14, top + 1, EPAPER_WIDTH - 1, top + 20, EPAPER_COLOR_WHITE); // N
+		epaper_fb_fill_rect(0, EPAPER_HEIGHT - 38, 40, EPAPER_HEIGHT - 1, EPAPER_COLOR_WHITE);        // speed
+		epaper_fb_fill_rect(EPAPER_WIDTH - 40, EPAPER_HEIGHT - 50, EPAPER_WIDTH - 1, EPAPER_HEIGHT - 1, EPAPER_COLOR_WHITE); // heading
 	}
 
 	// legend: ring radii (top left), north (top right)
@@ -421,6 +657,14 @@ static void draw_circles_screen(uint8_t top)
 	epaper_fb_move_to(EPAPER_WIDTH - 12, top + 16);
 	epaper_fb_draw_string("N", EPAPER_COLOR_BLACK);
 
+	// zoomed in: the factor under the legend
+	char zoom_str[8] = "";
+	if(m_circles_zoom) {
+		snprintf(zoom_str, sizeof(zoom_str), "%u%%", (unsigned)display_circles_zoom_percent());
+		epaper_fb_move_to(0, top + 34);
+		epaper_fb_draw_string(zoom_str, EPAPER_COLOR_BLACK);
+	}
+
 	if(!m_nmea_has_position) {
 		const char *t = "No GNSS position";
 		epaper_fb_move_to(cx - epaper_fb_calc_text_width(t) / 2, cy + 6);
@@ -438,6 +682,9 @@ static void draw_circles_screen(uint8_t top)
 	box_t used[STATIONS_MAX + 8];
 	uint8_t n_used = 0;
 	used[n_used++] = (box_t){0, top, legend_w + 2, top + 20};
+	if(zoom_str[0]) {
+		used[n_used++] = (box_t){0, top + 20, epaper_fb_calc_text_width(zoom_str) + 2, top + 38};
+	}
 	used[n_used++] = (box_t){EPAPER_WIDTH - 14, top, EPAPER_WIDTH, top + 20};
 	used[n_used++] = (box_t){cx - 6, cy - 6, cx + 6, cy + 6};
 	// own speed (bottom left) and heading (bottom right), drawn after the stations
@@ -445,11 +692,13 @@ static void draw_circles_screen(uint8_t top)
 	char heading_str[8];
 	bool show_arrow = m_nmea_data.speed_heading_valid && m_nmea_data.speed >= 1.0f; // slower: heading is noise
 
+	// the speed in two lines (number above the unit): narrow enough to stay out of the largest ring
+	const char *speed_unit = imperial() ? "mph" : "km/h";
 	if(m_nmea_data.speed_heading_valid) {
 		float v = imperial() ? m_nmea_data.speed * 2.23694f : m_nmea_data.speed * 3.6f;
-		snprintf(speed_str, sizeof(speed_str), "%d %s", (int)(v + 0.5f), imperial() ? "mph" : "km/h");
+		snprintf(speed_str, sizeof(speed_str), "%d", (int)(v + 0.5f));
 	} else {
-		snprintf(speed_str, sizeof(speed_str), "-- %s", imperial() ? "mph" : "km/h");
+		snprintf(speed_str, sizeof(speed_str), "--");
 	}
 
 	if(show_arrow) {
@@ -459,22 +708,27 @@ static void draw_circles_screen(uint8_t top)
 	}
 
 	int16_t speed_w = epaper_fb_calc_text_width(speed_str);
+	int16_t unit_w = epaper_fb_calc_text_width(speed_unit);
 	int16_t heading_w = epaper_fb_calc_text_width(heading_str);
 
-	used[n_used++] = (box_t){0, EPAPER_HEIGHT - 20, speed_w + 4, EPAPER_HEIGHT};
+	used[n_used++] = (box_t){0, EPAPER_HEIGHT - 38, (speed_w > unit_w ? speed_w : unit_w) + 4, EPAPER_HEIGHT};
 	used[n_used++] = (box_t){EPAPER_WIDTH - 10 - heading_w, EPAPER_HEIGHT - 20, EPAPER_WIDTH, EPAPER_HEIGHT};
 	used[n_used++] = (box_t){EPAPER_WIDTH - 32, EPAPER_HEIGHT - 50, EPAPER_WIDTH, EPAPER_HEIGHT - 20}; // arrow
 
 	uint64_t now = time_base_get();
 
-	// station labels in the smallest font
-	epaper_fb_set_font(&Org_01);
+	// station labels: the smallest font, larger when zoomed in (twice the small one, then the normal font)
+	const GFXfont *label_font = (m_circles_zoom >= 4) ? &din1451m10pt7b : &Org_01;
+	uint8_t label_scale = (m_circles_zoom >= 2 && m_circles_zoom < 4) ? 2 : 1;
+	epaper_fb_set_font(label_font);
+	epaper_fb_set_text_scale(label_scale);
+	const int16_t asc = font_ascent(label_font, label_scale);
 
 	// newest stations first, so their labels win
 	for(uint8_t i = 0; i < stations_count(); i++) {
 		const station_t *st = stations_get(i);
 
-		if(cfg->max_age_min && (now - st->heard_ms) > (uint64_t)cfg->max_age_min * 60000ULL) {
+		if(!st->has_pos || (cfg->max_age_min && (now - st->heard_ms) > (uint64_t)cfg->max_age_min * 60000ULL)) {
 			continue;
 		}
 
@@ -507,14 +761,14 @@ static void draw_circles_screen(uint8_t top)
 		}
 
 		// label above the marker, else right, left or below; skipped if all overlap something
-		// (glyphs of the small font: 5 px high, from 4 px above the baseline to the baseline)
+		// (capital letters: `asc` pixels above the baseline)
 		int16_t w = epaper_fb_calc_text_width(st->call);
-		const int16_t baselines[4] = {y - 5, y + 2, y + 2, y + 9};
+		const int16_t baselines[4] = {y - 5, y + asc / 2, y + asc / 2, y + 5 + asc};
 		box_t candidates[4] = {
-			{x - w / 2, y - 10, x - w / 2 + w, y - 4},
-			{x + 4,     y - 3,  x + 4 + w,     y + 3},
-			{x - 4 - w, y - 3,  x - 4,         y + 3},
-			{x - w / 2, y + 4,  x - w / 2 + w, y + 10},
+			{x - w / 2, y - 5 - asc,           x - w / 2 + w, y - 4},
+			{x + 4,     y + asc / 2 - asc - 1, x + 4 + w,     y + asc / 2 + 1},
+			{x - 4 - w, y + asc / 2 - asc - 1, x - 4,         y + asc / 2 + 1},
+			{x - w / 2, y + 4,                 x - w / 2 + w, y + 6 + asc},
 		};
 
 		for(uint8_t c = 0; c < 4 && n_used < sizeof(used) / sizeof(used[0]); c++) {
@@ -536,10 +790,13 @@ static void draw_circles_screen(uint8_t top)
 		}
 	}
 
+	epaper_fb_set_text_scale(1);
 	epaper_fb_set_font(&din1451m10pt7b);
 
-	epaper_fb_move_to(0, EPAPER_HEIGHT - 4);
+	epaper_fb_move_to(0, EPAPER_HEIGHT - 21);
 	epaper_fb_draw_string(speed_str, EPAPER_COLOR_BLACK);
+	epaper_fb_move_to(0, EPAPER_HEIGHT - 4);
+	epaper_fb_draw_string(speed_unit, EPAPER_COLOR_BLACK);
 
 	if(show_arrow) {
 		draw_compass_arrow(m_nmea_data.heading, EPAPER_WIDTH - 16, EPAPER_HEIGHT - 34, 12, EPAPER_COLOR_BLACK);
@@ -576,6 +833,9 @@ static void draw_messages_screen(uint8_t top)
 	char t[16];
 
 	uint8_t count = messages_count();
+
+	m_msg_scroll_needed = false;
+	m_msg_scroll_at_end = true;
 
 	if(count == 0) {
 		epaper_fb_move_to(0, base);
@@ -640,7 +900,7 @@ static void draw_messages_screen(uint8_t top)
 		epaper_fb_move_to(right - epaper_fb_calc_text_width(s), header_base);
 		epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 
-		draw_text_fit(m->text, 0, text_base, right);
+		draw_text_scroll(m->text, 0, text_base, right);
 
 		if(k < MESSAGES_PER_PAGE - 1 && messages_get(idx + 1)) {
 			epaper_fb_move_to(0, text_base + 5);
@@ -783,8 +1043,8 @@ void redraw_display(bool full_update)
 		epaper_fb_draw_string(s, line_color);
 
 		// battery graph
-		gwidth = 35;
-		gleft = 160;
+		gwidth = 28;
+		gleft = 167;
 		gright = gleft + gwidth;
 		gbottom = yoffset - 2;
 		gtop = yoffset + 4 - line_height;
@@ -804,57 +1064,49 @@ void redraw_display(bool full_update)
 		// the battery on its white background, the whole height of the status line like TX and RX
 		keep_normal(gleft - 1, yoffset - line_height, EPAPER_WIDTH - 1, yoffset);
 
-		// RX status block
-		if(m_lora_rx_busy) {
-			fill_color = EPAPER_COLOR_BLACK;
-			line_color = EPAPER_COLOR_WHITE;
-		} else {
-			fill_color = EPAPER_COLOR_WHITE;
-			line_color = EPAPER_COLOR_BLACK;
+		// TX and RX: half height, one above the other; dashed = off, black = busy
+		{
+			const uint8_t bl = 100, br = 122;
+			const uint8_t top_y = yoffset - line_height;
+			const uint8_t mid = top_y + line_height / 2;
+			const uint8_t *glyphs[2][2] = {{m_glyph_t, m_glyph_x}, {m_glyph_r, m_glyph_x}};
+			const uint8_t tops[2] = {top_y, (uint8_t)(mid + 1)};
+			const uint8_t bottoms[2] = {mid, yoffset};
+			const bool busy[2] = {m_lora_tx_busy, m_lora_rx_busy};
+			const bool active[2] = {m_tracker_active, m_lora_rx_active};
+
+			for(uint8_t k = 0; k < 2; k++) {
+				uint8_t fill = busy[k] ? EPAPER_COLOR_BLACK : EPAPER_COLOR_WHITE;
+				uint8_t text = busy[k] ? EPAPER_COLOR_WHITE : EPAPER_COLOR_BLACK;
+				uint8_t frame = text | (active[k] ? 0 : EPAPER_LINE_DRAWING_MODE_DASHED);
+
+				epaper_fb_fill_rect(bl, tops[k], br, bottoms[k], fill);
+				epaper_fb_draw_rect(bl, tops[k], br, bottoms[k], frame);
+				// two capitals of 8 x 6 with one column between them, in the middle of the box
+				// (inside 21 x 10 pixels: 2 pixels to the frame on every side)
+				int16_t inner_w = br - bl - 1, inner_h = bottoms[k] - tops[k] - 1;
+				int16_t tx = bl + 1 + (inner_w - 17) / 2;
+				int16_t ty = tops[k] + 1 + (inner_h - 6) / 2;
+				draw_glyph8x6(tx, ty, glyphs[k][0], text);
+				draw_glyph8x6(tx + 9, ty, glyphs[k][1], text);
+				keep_normal(bl, tops[k], br, bottoms[k]);
+			}
 		}
 
-		if(!m_lora_rx_active) {
-			line_color |= EPAPER_LINE_DRAWING_MODE_DASHED;
+		// track recorder: a dot while a track is recorded, a square when not
+		{
+			const uint8_t rx = 128;
+			const uint8_t ry = yoffset - line_height / 2;
+			if(tracklog_is_recording()) {
+				draw_ring(rx, ry, 0, 4);
+			} else {
+				epaper_fb_fill_rect(rx - 3, ry - 3, rx + 3, ry + 3, EPAPER_COLOR_BLACK);
+			}
 		}
 
-		gleft = 130;
-		gright = 158;
-		gbottom = yoffset;
-		gtop = yoffset - line_height;
-
-		epaper_fb_fill_rect(gleft, gtop, gright, gbottom, fill_color);
-		epaper_fb_draw_rect(gleft, gtop, gright, gbottom, line_color);
-
-		epaper_fb_move_to(gleft + 2, gbottom - 5);
-		epaper_fb_draw_string("RX", line_color);
-
-		keep_normal(gleft, gtop, gright, gbottom);
-
-		// TX status block
-		if(m_lora_tx_busy) {
-			fill_color = EPAPER_COLOR_BLACK;
-			line_color = EPAPER_COLOR_WHITE;
-		} else {
-			fill_color = EPAPER_COLOR_WHITE;
-			line_color = EPAPER_COLOR_BLACK;
-		}
-
-		if(!m_tracker_active) {
-			line_color |= EPAPER_LINE_DRAWING_MODE_DASHED;
-		}
-
-		gleft = 100;
-		gright = 128;
-		gbottom = yoffset;
-		gtop = yoffset - line_height;
-
-		epaper_fb_fill_rect(gleft, gtop, gright, gbottom, fill_color);
-		epaper_fb_draw_rect(gleft, gtop, gright, gbottom, line_color);
-
-		epaper_fb_move_to(gleft + 2, gbottom - 5);
-		epaper_fb_draw_string("TX", line_color);
-
-		keep_normal(gleft, gtop, gright, gbottom);
+		// the map symbol in use: walking, bicycle or car (the SmartBeaconing presets), else its code;
+		// in the middle between the recorder mark (up to x 132) and the battery (from x 166)
+		draw_symbol_icon((133 + 165) / 2, yoffset - line_height + line_height / 2);
 
 		epaper_fb_move_to(0, yoffset + 2);
 		epaper_fb_line_to(EPAPER_WIDTH, yoffset + 2, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DASHED);
@@ -1093,6 +1345,10 @@ void redraw_display(bool full_update)
 
 				epaper_fb_draw_string(s, EPAPER_COLOR_BLACK);
 
+				yoffset += line_height;
+				epaper_fb_move_to(0, yoffset);
+				epaper_fb_draw_string(tracklog_is_recording() ? "Track: recording" : "Track: off", EPAPER_COLOR_BLACK);
+
 				yoffset += line_height * 5 / 4;
 				epaper_fb_move_to(0, yoffset);
 
@@ -1314,8 +1570,8 @@ void redraw_display(bool full_update)
 						draw_compass(direction,
 								center_x, center_y, r, EPAPER_COLOR_BLACK);
 
-						// draw arrow of own heading for comparison (dashed)
-						if(m_nmea_data.speed_heading_valid) {
+						// own heading for comparison (dotted), only when moving: standing, the heading is noise
+						if(m_nmea_data.speed_heading_valid && m_nmea_data.speed >= 1.0f) {
 							draw_compass_arrow(m_nmea_data.heading,
 									center_x, center_y, r, EPAPER_COLOR_BLACK | EPAPER_LINE_DRAWING_MODE_DOTTED);
 						}

@@ -214,6 +214,13 @@ void epaper_fb_set_font(const GFXfont *font)
 	m_font = font;
 }
 
+static uint8_t m_text_scale = 1;
+
+void epaper_fb_set_text_scale(uint8_t scale)
+{
+	m_text_scale = (scale >= 1 && scale <= 4) ? scale : 1;
+}
+
 ret_code_t epaper_fb_draw_char(uint8_t c, uint8_t color)
 {
 	if(!m_font) {
@@ -237,10 +244,16 @@ ret_code_t epaper_fb_draw_char(uint8_t c, uint8_t color)
 			}
 
 			if(current_byte & 0x80) {
-				epaper_fb_set_pixel(
-						m_cursor.x + glyph->xOffset + x,
-						m_cursor.y + glyph->yOffset + y,
-						color);
+				// every font pixel as a block of m_text_scale x m_text_scale display pixels
+				int32_t px = (int32_t)m_cursor.x + ((int32_t)glyph->xOffset + (int32_t)x) * m_text_scale;
+				int32_t py = (int32_t)m_cursor.y + ((int32_t)glyph->yOffset + (int32_t)y) * m_text_scale;
+				for(uint8_t dy = 0; dy < m_text_scale; dy++) {
+					for(uint8_t dx = 0; dx < m_text_scale; dx++) {
+						if(px + dx >= 0 && px + dx < EPAPER_WIDTH && py + dy >= 0 && py + dy < EPAPER_HEIGHT) {
+							epaper_fb_set_pixel((uint8_t)(px + dx), (uint8_t)(py + dy), color);
+						}
+					}
+				}
 			}
 
 			current_byte <<= 1;
@@ -248,7 +261,7 @@ ret_code_t epaper_fb_draw_char(uint8_t c, uint8_t color)
 		}
 	}
 
-	m_cursor.x += glyph->xAdvance;
+	m_cursor.x += glyph->xAdvance * m_text_scale;
 
 	return NRF_SUCCESS;
 }
@@ -268,7 +281,7 @@ uint8_t epaper_fb_calc_text_width(const char *s)
 
 		GFXglyph *glyph = &m_font->glyph[c - m_font->first];
 
-		total_width += glyph->xAdvance;
+		total_width += glyph->xAdvance * m_text_scale;
 
 		s++;
 	}

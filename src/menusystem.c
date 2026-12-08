@@ -86,17 +86,29 @@ enum aprs_config_adv_entry_ids_t {
 	APRS_CONFIG_ADV_ENTRY_COUNT
 };
 
+/* Settings: short enough that nothing scrolls */
 enum gnss_utils_config_entry_ids_t {
 	GNSS_UTILS_ENTRY_IDX_APRS_CONFIG       = 1,
-	GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE       = 2,
-	GNSS_UTILS_ENTRY_IDX_COLD_RESTART      = 3,
-	GNSS_UTILS_ENTRY_IDX_TIMEZONE          = 4,
-	GNSS_UTILS_ENTRY_IDX_UNITS             = 5,
-	GNSS_UTILS_ENTRY_IDX_BLUETOOTH         = 6,
-	GNSS_UTILS_ENTRY_IDX_INVERT            = 7,
+	GNSS_UTILS_ENTRY_IDX_DEVICE_CONFIG     = 2,
+	GNSS_UTILS_ENTRY_IDX_LIGHT             = 3,
 
 	GNSS_UTILS_ENTRY_COUNT
 };
+
+/* Settings > Device config */
+enum device_config_entry_ids_t {
+	DEVICE_CONFIG_ENTRY_IDX_KEEP_ACTIVE    = 1,
+	DEVICE_CONFIG_ENTRY_IDX_COLD_RESTART   = 2,
+	DEVICE_CONFIG_ENTRY_IDX_TIMEZONE       = 3,
+	DEVICE_CONFIG_ENTRY_IDX_UNITS          = 4,
+	DEVICE_CONFIG_ENTRY_IDX_BLUETOOTH      = 5,
+	DEVICE_CONFIG_ENTRY_IDX_INVERT         = 6,
+
+	DEVICE_CONFIG_ENTRY_COUNT
+};
+
+/* Settings > Light: the backlight of the display (SETTINGS_ID_BACKLIGHT) */
+static const char *LIGHT_MODE_TEXT[3] = {"auto", "on", "off"};
 
 #define POWER_SELECT_ENTRY_COUNT   (LORA_PWR_NUM_ENTRIES)
 
@@ -168,6 +180,7 @@ static menu_t m_aprs_config_adv_menu;
 static menu_t m_symbol_select_menu;
 static menu_t m_info_menu;
 static menu_t m_gnss_utils_menu;
+static menu_t m_device_config_menu;
 static menu_t m_track_menu;
 static menu_t m_tracklist_menu;
 
@@ -178,6 +191,7 @@ static menuentry_t m_aprs_config_adv_entries[APRS_CONFIG_ADV_ENTRY_COUNT];
 static menuentry_t m_symbol_select_entries[SYMBOL_SELECT_ENTRY_COUNT];
 static menuentry_t m_info_entries[INFO_ENTRY_COUNT];
 static menuentry_t m_gnss_utils_entries[GNSS_UTILS_ENTRY_COUNT];
+static menuentry_t m_device_config_entries[DEVICE_CONFIG_ENTRY_COUNT];
 static menuentry_t m_track_entries[TRACK_ENTRY_COUNT];
 
 static bool m_track_delete_armed = false; // "Delete all" pressed once: the next press deletes
@@ -199,6 +213,7 @@ extern bool m_lora_rx_active;
 extern bool m_tracker_active;
 extern bool m_gnss_keep_active;
 extern bool m_ble_enabled;
+extern uint8_t m_backlight_mode;
 
 
 static void enter_submenu(menu_t *menu, size_t initial_index)
@@ -429,8 +444,12 @@ static void menusystem_update_values(void)
 			lora_get_coding_rate(),
 			lora_get_ldro());
 
-	// GNSS utility menu
-	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE]);
+	// settings menu
+	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_LIGHT]);
+	strncpy(entry->value, LIGHT_MODE_TEXT[m_backlight_mode < 3 ? m_backlight_mode : 0], sizeof(entry->value));
+
+	// device config menu
+	entry = &(m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_KEEP_ACTIVE]);
 	if(m_gnss_keep_active) {
 		strncpy(entry->value, "on", sizeof(entry->value));
 	} else {
@@ -442,17 +461,17 @@ static void menusystem_update_values(void)
 		uint8_t tz_dst_rule;
 		wall_clock_get_timezone(&tz_offset_min, &tz_dst_rule);
 
-		entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE]);
+		entry = &(m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_TIMEZONE]);
 		wall_clock_format_timezone(tz_offset_min, tz_dst_rule, entry->value, sizeof(entry->value));
 	}
 
-	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS]);
+	entry = &(m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_UNITS]);
 	strncpy(entry->value, (display_get_units() == DISPLAY_UNITS_IMPERIAL) ? "imperial" : "metric", sizeof(entry->value));
 
-	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH]);
+	entry = &(m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_BLUETOOTH]);
 	strncpy(entry->value, m_ble_enabled ? "on" : "off", sizeof(entry->value));
 
-	entry = &(m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT]);
+	entry = &(m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_INVERT]);
 	strncpy(entry->value, display_is_inverted() ? "on" : "off", sizeof(entry->value));
 
 }
@@ -742,7 +761,33 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 			enter_submenu(&m_aprs_config_menu, 0);
 			break;
 
-		case GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE:
+		case GNSS_UTILS_ENTRY_IDX_DEVICE_CONFIG:
+			enter_submenu(&m_device_config_menu, 0);
+			break;
+
+		case GNSS_UTILS_ENTRY_IDX_LIGHT:
+			{
+				// auto -> on -> off -> auto
+				menusystem_evt_data_t evt_data;
+				evt_data.backlight.mode = (uint8_t)((m_backlight_mode + 1) % 3);
+				m_callback(MENUSYSTEM_EVT_BACKLIGHT_CHANGED, &evt_data);
+				menusystem_update_values();
+			}
+			break;
+	}
+}
+
+
+static void menu_handler_device_config(menu_t *menu, menuentry_t *entry)
+{
+	size_t entry_idx = entry - &(menu->entries[0]);
+
+	switch(entry_idx) {
+		case ENTRY_IDX_EXIT:
+			leave_submenu();
+			break;
+
+		case DEVICE_CONFIG_ENTRY_IDX_KEEP_ACTIVE:
 			if(m_gnss_keep_active) {
 				m_callback(MENUSYSTEM_EVT_GNSS_WARMUP_DISABLE, NULL);
 			} else {
@@ -751,12 +796,12 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 			menusystem_update_values();
 			break;
 
-		case GNSS_UTILS_ENTRY_IDX_COLD_RESTART:
+		case DEVICE_CONFIG_ENTRY_IDX_COLD_RESTART:
 			m_callback(MENUSYSTEM_EVT_GNSS_COLD_REBOOT, NULL);
 			menusystem_update_values();
 			break;
 
-		case GNSS_UTILS_ENTRY_IDX_TIMEZONE:
+		case DEVICE_CONFIG_ENTRY_IDX_TIMEZONE:
 			{
 				int16_t offset_min;
 				uint8_t dst_rule;
@@ -779,7 +824,7 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 			}
 			break;
 
-		case GNSS_UTILS_ENTRY_IDX_UNITS:
+		case DEVICE_CONFIG_ENTRY_IDX_UNITS:
 			{
 				menusystem_evt_data_t evt_data;
 				evt_data.units.units = (display_get_units() == DISPLAY_UNITS_IMPERIAL)
@@ -789,12 +834,12 @@ static void menu_handler_gnss_utils(menu_t *menu, menuentry_t *entry)
 			}
 			break;
 
-		case GNSS_UTILS_ENTRY_IDX_BLUETOOTH:
+		case DEVICE_CONFIG_ENTRY_IDX_BLUETOOTH:
 			m_callback(m_ble_enabled ? MENUSYSTEM_EVT_BLE_DISABLE : MENUSYSTEM_EVT_BLE_ENABLE, NULL);
 			menusystem_update_values();
 			break;
 
-		case GNSS_UTILS_ENTRY_IDX_INVERT:
+		case DEVICE_CONFIG_ENTRY_IDX_INVERT:
 			m_callback(display_is_inverted() ? MENUSYSTEM_EVT_INVERT_DISABLE : MENUSYSTEM_EVT_INVERT_ENABLE, NULL);
 			menusystem_update_values();
 			break;
@@ -1089,29 +1134,45 @@ void menusystem_init(menusystem_callback_t callback)
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_APRS_CONFIG].text = "APRS Config >";
 	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_APRS_CONFIG].value[0] = '\0';
 
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE].handler = menu_handler_gnss_utils;
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE].text = "Keep GNSS powered";
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_KEEP_ACTIVE].value[0] = '\0';
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_DEVICE_CONFIG].handler = menu_handler_gnss_utils;
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_DEVICE_CONFIG].text = "Device config >";
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_DEVICE_CONFIG].value[0] = '\0';
 
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_COLD_RESTART].handler = menu_handler_gnss_utils;
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_COLD_RESTART].text = "Cold restart";
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_COLD_RESTART].value[0] = '\0';
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_LIGHT].handler = menu_handler_gnss_utils;
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_LIGHT].text = "Light";
+	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_LIGHT].value[0] = '\0';
 
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].handler = menu_handler_gnss_utils;
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].text = "Time zone";
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_TIMEZONE].value[0] = '\0';
+	// prepare the device config menu (Settings > Device config)
+	m_device_config_menu.n_entries = DEVICE_CONFIG_ENTRY_COUNT;
+	m_device_config_menu.entries = m_device_config_entries;
 
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].handler = menu_handler_gnss_utils;
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].text = "Units";
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_UNITS].value[0] = '\0';
+	m_device_config_menu.entries[ENTRY_IDX_EXIT].handler = menu_handler_device_config;
+	m_device_config_menu.entries[ENTRY_IDX_EXIT].text = "<<< Back";
+	m_device_config_menu.entries[ENTRY_IDX_EXIT].value[0] = '\0';
 
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].handler = menu_handler_gnss_utils;
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].text = "Bluetooth";
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_BLUETOOTH].value[0] = '\0';
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_KEEP_ACTIVE].handler = menu_handler_device_config;
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_KEEP_ACTIVE].text = "Keep GNSS powered";
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_KEEP_ACTIVE].value[0] = '\0';
 
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].handler = menu_handler_gnss_utils;
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].text = "Inverted";
-	m_gnss_utils_menu.entries[GNSS_UTILS_ENTRY_IDX_INVERT].value[0] = '\0';
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_COLD_RESTART].handler = menu_handler_device_config;
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_COLD_RESTART].text = "Cold restart";
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_COLD_RESTART].value[0] = '\0';
+
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_TIMEZONE].handler = menu_handler_device_config;
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_TIMEZONE].text = "Time zone";
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_TIMEZONE].value[0] = '\0';
+
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_UNITS].handler = menu_handler_device_config;
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_UNITS].text = "Units";
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_UNITS].value[0] = '\0';
+
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_BLUETOOTH].handler = menu_handler_device_config;
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_BLUETOOTH].text = "Bluetooth";
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_BLUETOOTH].value[0] = '\0';
+
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_INVERT].handler = menu_handler_device_config;
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_INVERT].text = "Inverted";
+	m_device_config_menu.entries[DEVICE_CONFIG_ENTRY_IDX_INVERT].value[0] = '\0';
 
 	// prepare the track menu
 	m_track_menu.n_entries = TRACK_ENTRY_COUNT;

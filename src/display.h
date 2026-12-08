@@ -37,8 +37,8 @@ typedef enum
 	DISP_STATE_TRACKER,
 	DISP_STATE_LORA_RX_OVERVIEW,
 	DISP_STATE_LORA_PACKET_DETAIL,
+	DISP_STATE_CIRCLES,  // heard stations around the own position (right after the station details)
 	DISP_STATE_CLOCK_BME280,
-	DISP_STATE_CIRCLES,  // heard stations around the own position
 	DISP_STATE_MESSAGES, // APRS text messages
 	DISP_STATE_BOOTLOADER, // shown before restarting into the UF2 bootloader (not in the cycle)
 	DISP_STATE_CLEAR, // for shutdown mode
@@ -59,5 +59,17 @@ void display_set_units(uint8_t units);
 void display_set_inverted(bool inverted);
 bool display_is_inverted(void);
 uint8_t display_get_units(void);
+
+/**@brief Circles screen zoom: every call enlarges by 20 % up to 200 %, then back to 100 %. */
+void display_circles_zoom_step(void);
+uint8_t display_circles_zoom_percent(void);
+
+/**@brief Messages screen: texts too long for their line scroll in steps; the firmware
+ * advances the step while nothing is pressed. 0 = the beginning of every text. */
+void display_messages_scroll_set(uint8_t step);
+/**@brief After a redraw of the Messages screen: some text did not fit its line. */
+bool display_messages_scroll_needed(void);
+/**@brief After a redraw of the Messages screen: every long text shows its end. */
+bool display_messages_scroll_at_end(void);
 
 #endif // DISPLAY_H

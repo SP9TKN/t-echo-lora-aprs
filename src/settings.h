@@ -60,6 +60,7 @@ typedef enum
 	SETTINGS_ID_MESSAGES         = 0x000E, // newest APRS messages, see messages.h (internal, not accessible via BLE)
 	SETTINGS_ID_BEACONING        = 0x000F, // when position and weather reports are sent, see beacon.h
 	SETTINGS_ID_DISPLAY_INVERT   = 0x0010, // uint8: 1 = inverted colors on the display (white on black)
+	SETTINGS_ID_BACKLIGHT        = 0x0011, // uint8: display light 0 = auto (3 s after a button), 1 = always on, 2 = off
 
 	SETTINGS_NUM_IDS
 } settings_id_t;
@@ -96,6 +97,8 @@ typedef enum
 #define SETTINGS_WX_LIVE_CAP2_BEACON_NOW 0x04 // SETTINGS_VIRTUAL_ID_BEACON_NOW
 #define SETTINGS_WX_LIVE_CAP2_INVERT    0x08 // SETTINGS_ID_DISPLAY_INVERT
 #define SETTINGS_WX_LIVE_CAP2_TRACK     0x10 // track log, SETTINGS_VIRTUAL_ID_TRACK and _TRACK_DATA
+#define SETTINGS_WX_LIVE_CAP2_BACKLIGHT 0x20 // SETTINGS_ID_BACKLIGHT
+#define SETTINGS_WX_LIVE_CAP2_HEARD     0x40 // SETTINGS_VIRTUAL_ID_HEARD
 
 /**@brief APRS messages over the BLE settings interface.
  *
@@ -161,6 +164,16 @@ typedef enum
 #define SETTINGS_VIRTUAL_ID_TRACK         0x28
 #define SETTINGS_VIRTUAL_ID_TRACK_LIST    0x29
 #define SETTINGS_VIRTUAL_ID_TRACK_DATA    0x2A
+
+/**@brief Heard stations (stations.h): write [first]: answer [number of stations, first,
+ * count n, n entries of 80 bytes], heard most recently first, at most 3 per answer.
+ * Entry (little endian): call[10], uint32 UNIX time of the last frame (0 unknown),
+ * uint32 seconds since then, uint16 frames, int8 RSSI [dBm], int8 SNR x 4,
+ * int32 latitude and longitude [1e-7 degrees] (INT32_MIN: no position), int16
+ * altitude [m] (INT16_MIN: unknown), symbol table and code, uint32 distance [m] and
+ * uint16 bearing [degrees] from the own position (0xFFFFFFFF / 0xFFFF: unknown),
+ * via[12], comment[28] (texts zero-padded). */
+#define SETTINGS_VIRTUAL_ID_HEARD         0x2B
 
 /**@brief Events sent via the callback function.
  */

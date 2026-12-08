@@ -4,6 +4,16 @@ Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-l
 
 ## New and changed features
 
+- Circles screen: the touch button zooms in by 20 % per press up to 200 %, the next press goes back to 100 %; the callsigns grow with the zoom (twice the small font, then the normal font). The speed is shown as the number above its unit.
+- Status line: TX and RX one above the other in larger letters, the track recorder mark (dot = recording, square = not), the map symbol as a small picture (person on foot, bicycle, car; other symbols as their code) in the middle between the recorder mark and the battery; the battery is narrower.
+- Tracker screen: `Track: recording` or `off`.
+- Screens change only on the bottom-left button: a newly heard station no longer switches to the received packets (a new message still opens `Messages`). `Circles` comes right after the packet details, then the clock.
+- Packet details: the dotted needle (own heading) only while moving, from 3.6 km/h; standing, its direction was noise next to the needle to the station.
+- Menu `Settings`: `APRS Config`, `Device config` (Keep GNSS powered, cold restart, time zone, units, Bluetooth, inverted) and `Light` – no scrolling.
+- Display light: auto (3 s after a button, as before), always on or off; `Settings`→`Light`, the configurator or setting `0x11`.
+- Messages screen: a text longer than its line scrolls by itself 2 s after the last button press, three passes.
+- Stations heard: every decoded station (up to 24) with time, frames, RSSI, SNR, position, altitude, distance, direction, symbol, path and comment over Bluetooth (virtual ID `0x2B`); new tab `Heard` in the configurator, laid out for phones.
+- Configurator: the explanations behind an `i` button on every card; connects again by itself when the connection drops (e.g. in the background) and keeps polling new messages; the `Messages` tab shows the messages already read at once; in `Track` the buttons GPX, KML and Delete sit under each track (no sideways scrolling on a phone); `Display light` in the card `Display`.
 - TOCALL `APZTKN` from the experimental range instead of `APLETK`, at the request of the original author: `APLETK` identifies his firmware, which has no APRS messages.
 - Track recording: menu `Track` (`Recording` on/off, `Tracks` – the list, newest first, a track pressed twice is deleted, `Memory used`, `Delete all` – press twice) and tab `Track` in the configurator (the same list; GPX, KML and Delete for each track, all tracks in one file). While recording, the GNSS stays on and a point is stored every 2 s while moving (at least 4 m apart), nothing while standing; about 16 000 points in a flash area of their own (256 kB), every track on pages of its own (255 points each), so deleting a track frees its memory. A reset does not end the recording, switching off does; a full memory stops it. Virtual IDs `0x28` (status, start, stop, delete), `0x29` (list), `0x2A` (records); a shorter Bluetooth connection interval is requested while downloading. Files: GPX 1.1 or KML (one `gx:Track` per part, the layout of the T-Deck KML).
 - Main menu: `Receiver`, `Tracker`, `Track`, `Settings`, `Info`, `Shutdown`; `APRS Config` moved into `Settings`.
@@ -13,12 +23,12 @@ Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-l
 - APRS messages: messages addressed to the T-Echo are received and acknowledged, messages typed in the configurator are sent (up to 4 transmissions until acknowledged). New screen `Messages` (4 per page, the touch button pages through them, a scroll bar shows the position). The 100 newest messages are kept in a log in their own flash area and survive a reset or shutdown; messages saved by the earlier settings record are taken over once. The configurator reads only new messages and older ones on request.
 - GPS, GLONASS and BeiDou: the L76K module now uses BeiDou too (more satellites). The GNSS screen shows per system the satellites used, tracked and in view.
 - New screen `Circles`: heard stations on up to 4 distance rings (default: one ring at 25 km), own speed bottom left and heading bottom right. Refreshed every 15 s while the GNSS is on and earlier on a heading change of 15° or a speed change of 3 km/h, at most every 10 s.
-- Metric or imperial units on the display: configurator or `Settings`→`Units`.
+- Metric or imperial units on the display: configurator or `Settings`→`Device config`→`Units`.
 - Position reports can be set in the configurator (setting `0x0F`): the standard rules of the original firmware, SmartBeaconing (interval by speed, reports on turns with turn angle and slope, minimum distance, reports while standing still; presets for walking, bicycle and car after the CA2RXU LoRa APRS tracker) or a fixed interval, and the weather report interval (was fixed at 5 minutes). The first fix after switching the tracker on is now always sent at once.
 - Transmit power, packet options (e.g. weather report, keep GNSS powered) and an empty comment written over Bluetooth take effect at once; before, they needed a reset. The configurator knows from the firmware whether a reset is still needed and then says so prominently.
 - The map symbol selects the SmartBeaconing preset: person on foot = walking, bicycle = bicycle, car, motorcycle, jeep, van, trucks or bus = car; in the T-Echo menu, over Bluetooth and in the configurator.
 - Startup screen: a kick scooter standing on "HulajDzikSquad" instead of the bicycle; the version shows the fork's callsign in capitals, on two lines.
-- Inverted colors (white on black): `Settings`→`Inverted` or the configurator (setting `0x10`); TX, RX and the battery keep the colors of the normal mode.
+- Inverted colors (white on black): `Settings`→`Device config`→`Inverted` or the configurator (setting `0x10`); TX, RX and the battery keep the colors of the normal mode.
 - Circles screen: callsigns in the smallest font, above the marker; a station right next to you is shown beside the own-position cross instead of under it.
 - "Send position now" in the configurator: the tracker sends its position (and the weather report, if on) with the next fix (virtual ID `0x27`).
 - Messages in the configurator: the list has its own window and a bar with a handle on the right; swiping no longer moves the list.
@@ -26,7 +36,7 @@ Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-l
 - A message received before the clock was known gets its time of reception once the clock is set; the configurator sets the clock when it connects and the T-Echo has no GNSS time yet. A new message is shown at once, also from the menu.
 - After connecting, the correction table in the configurator shows every row stored on the T-Echo with all its values and its options; changes made in the configurator that are not stored yet stay and are listed (new, changed and removed rows, options). Saving asks before it removes rows stored on the T-Echo or switches an option off. The demo mode never touches the table kept in the browser. The charts show the corrections in °C, % and hPa over the sensor temperature.
 - BME280 correction table indexed by the sensor temperature, with an optional heating model (corrections follow the warm-up while the GNSS is powered).
-- Time zone for the clock screen with automatic EU daylight saving time: `Settings`→`Time zone` or the configurator.
+- Time zone for the clock screen with automatic EU daylight saving time: `Settings`→`Device config`→`Time zone` or the configurator.
 - Comment interval: automatic, every frame or every n-th frame (`APRS Config`→`Advanced`→`Comment`).
 - "Keep GNSS powered" is restored after shutdown and reset.
 - Firmware version readout and restart into the UF2 bootloader over Bluetooth; the display shows what to do.

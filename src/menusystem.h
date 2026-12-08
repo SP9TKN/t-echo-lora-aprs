@@ -52,6 +52,7 @@ typedef enum
 	MENUSYSTEM_EVT_BLE_DISABLE,
 	MENUSYSTEM_EVT_INVERT_ENABLE,
 	MENUSYSTEM_EVT_INVERT_DISABLE,
+	MENUSYSTEM_EVT_BACKLIGHT_CHANGED, /**< Settings > Light, data: backlight.mode */
 	MENUSYSTEM_EVT_TRACK_START,     /**< Track > Recording: on */
 	MENUSYSTEM_EVT_TRACK_STOP,      /**< Track > Recording: off */
 	MENUSYSTEM_EVT_TRACK_DELETE,    /**< Track > Delete all (confirmed) */
@@ -98,6 +99,11 @@ typedef union
 	{
 		uint32_t id; /**< track to delete, see tracklog.h */
 	} track;
+
+	struct
+	{
+		uint8_t mode; /**< 0 = auto (3 s after a button), 1 = always on, 2 = off (SETTINGS_ID_BACKLIGHT) */
+	} backlight;
 } menusystem_evt_data_t;
 
 /** @brief Inputs (commands) to the menu system. */

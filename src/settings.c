@@ -102,6 +102,7 @@ ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t 
 		2, // SETTINGS_ID_MESSAGES
 		BEACON_CONFIG_MIN_LEN, // SETTINGS_ID_BEACONING
 		1, // SETTINGS_ID_DISPLAY_INVERT
+		1, // SETTINGS_ID_BACKLIGHT
 	};
 
 	static const uint16_t LENGTH_MAX[SETTINGS_NUM_IDS] = {
@@ -122,6 +123,7 @@ ret_code_t check_data_for_setting(settings_id_t id, const uint8_t *data, size_t 
 		MESSAGES_SAVE_MAX_LEN, // SETTINGS_ID_MESSAGES
 		BEACON_CONFIG_LEN, // SETTINGS_ID_BEACONING
 		1, // SETTINGS_ID_DISPLAY_INVERT
+		1, // SETTINGS_ID_BACKLIGHT
 	};
 
 	uint16_t len_min = LENGTH_MIN[id];

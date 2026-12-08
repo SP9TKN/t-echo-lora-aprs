@@ -196,6 +196,7 @@ bool m_lora_tx_busy = false;
 bool m_lora_rx_active = false;
 bool m_tracker_active = false;
 bool m_gnss_keep_active = false;
+uint8_t m_backlight_mode = 0;    // display light: 0 auto (3 s after a button), 1 always on, 2 off (SETTINGS_ID_BACKLIGHT, menu Settings -> Light)
 bool m_ble_enabled = true;        // Bluetooth on/off (menu Settings -> Bluetooth), APRS_FLAG_STARTUP_BLE_OFF
 
 /* Optional built-in BME280 calibration for one specific T-Echo: if src/owner_config.h
@@ -234,6 +235,8 @@ static bool m_msg_rx_hold = false;            // receiver switched on only to ca
 #define TRACK_CMD_DELETE   3      // all tracks
 #define TRACK_CMD_DELETE_ONE 4    // one track (its id)
 #define TRACK_LIST_MAX     10     // tracks per Bluetooth answer: 1 + 3 + 10 * 24 = 244 bytes
+#define HEARD_LIST_MAX     3      // heard stations per Bluetooth answer: 1 + 3 + 3 * 80 = 244 bytes
+#define HEARD_ENTRY_LEN    80     // see SETTINGS_VIRTUAL_ID_HEARD
 #define TRACK_CHUNK_MAX    14     // records per Bluetooth answer: 1 + 9 + 14 * 16 = 234 bytes (ATT MTU 247)
 static bool     m_track_fast_conn = false;    // short connection interval requested for a track download
 static bool     m_track_fast_refused = false; // the phone did not take it (until the next connection)
@@ -305,6 +308,22 @@ static void pm_evt_handler(pm_evt_t const * p_evt)
 static void cb_backlight_timer(void *arg)
 {
 	led_off(LED_EPAPER_BACKLIGHT);
+}
+
+
+/**@brief Apply the light mode right away: off, always on, or auto (on for 3 s, then
+ * again after every button event, see cb_buttons()). */
+static void backlight_apply(void)
+{
+	APP_ERROR_CHECK(app_timer_stop(m_backlight_timer));
+	if(m_backlight_mode == 2) {
+		led_off(LED_EPAPER_BACKLIGHT);
+	} else {
+		led_on(LED_EPAPER_BACKLIGHT);
+		if(m_backlight_mode == 0) {
+			APP_ERROR_CHECK(app_timer_start(m_backlight_timer, APP_TIMER_TICKS(3000), NULL));
+		}
+	}
 }
 
 
@@ -487,6 +506,77 @@ static void notify_current_setting_value(settings_id_t id, bool op_success)
 }
 
 
+static void put_u16_le(uint8_t *p, uint16_t v)
+{
+	p[0] = v & 0xFF;
+	p[1] = v >> 8;
+}
+
+
+static void put_u32_le(uint8_t *p, uint32_t v)
+{
+	for(uint8_t k = 0; k < 4; k++) {
+		p[k] = (v >> (8 * k)) & 0xFF;
+	}
+}
+
+
+static int32_t round_clamp(float v, int32_t lo, int32_t hi)
+{
+	if(!(v == v)) { // NaN
+		return 0;
+	}
+	v += (v >= 0.0f) ? 0.5f : -0.5f;
+	if(v <= (float)lo) {
+		return lo;
+	}
+	if(v >= (float)hi) {
+		return hi;
+	}
+	return (int32_t)v;
+}
+
+
+/* One heard station for SETTINGS_VIRTUAL_ID_HEARD (layout in settings.h). */
+static void heard_entry_bytes(const station_t *st, uint64_t now, uint8_t *p)
+{
+	memset(p, 0, HEARD_ENTRY_LEN);
+	strncpy((char *)p, st->call, 10);
+	put_u32_le(p + 10, st->heard_unix);
+	uint64_t age_s = (now >= st->heard_ms) ? (now - st->heard_ms) / 1000u : 0;
+	put_u32_le(p + 14, (age_s > 0xFFFFFFFEu) ? 0xFFFFFFFEu : (uint32_t)age_s);
+	put_u16_le(p + 18, st->frames);
+	p[20] = (uint8_t)(int8_t)round_clamp(st->rssi, -128, 127);
+	p[21] = (uint8_t)(int8_t)round_clamp(st->snr * 4.0f, -128, 127);
+
+	int32_t lat = INT32_MIN, lon = INT32_MIN;
+	int16_t alt = INT16_MIN;
+	uint32_t dist = 0xFFFFFFFFu;
+	uint16_t bearing = 0xFFFF;
+	if(st->has_pos) {
+		lat = round_clamp(st->lat * 1e7f, -900000000, 900000000);
+		lon = round_clamp(st->lon * 1e7f, -1800000000, 1800000000);
+		if(st->alt != 0.0f) { // 0: the frame had no altitude
+			alt = (int16_t)round_clamp(st->alt, -32767, 32767);
+		}
+		if(m_nmea_data.pos_valid) {
+			float d = great_circle_distance_m(m_nmea_data.lat, m_nmea_data.lon, st->lat, st->lon);
+			dist = (uint32_t)round_clamp(d, 0, 0x7FFFFFFF);
+			bearing = (uint16_t)(round_clamp(direction_angle(m_nmea_data.lat, m_nmea_data.lon, st->lat, st->lon), 0, 360) % 360);
+		}
+	}
+	put_u32_le(p + 22, (uint32_t)lat);
+	put_u32_le(p + 26, (uint32_t)lon);
+	put_u16_le(p + 30, (uint16_t)alt);
+	p[32] = (uint8_t)st->table;
+	p[33] = (uint8_t)st->symbol;
+	put_u32_le(p + 34, dist);
+	put_u16_le(p + 38, bearing);
+	strncpy((char *)p + 40, st->via, 12);
+	strncpy((char *)p + 52, st->comment, 28);
+}
+
+
 static void put_f32(uint8_t *p, float v)
 {
 	memcpy(p, &v, sizeof(v)); // nRF52 is little endian
@@ -545,7 +635,8 @@ static void notify_wx_live(void)
 	memcpy(value + 28, &age_ms, sizeof(age_ms));
 
 	value[32] = SETTINGS_WX_LIVE_CAP2_BEACONING | SETTINGS_WX_LIVE_CAP2_APPLY_NOW | SETTINGS_WX_LIVE_CAP2_BEACON_NOW
-		| SETTINGS_WX_LIVE_CAP2_INVERT | SETTINGS_WX_LIVE_CAP2_TRACK;
+		| SETTINGS_WX_LIVE_CAP2_INVERT | SETTINGS_WX_LIVE_CAP2_TRACK
+		| SETTINGS_WX_LIVE_CAP2_BACKLIGHT | SETTINGS_WX_LIVE_CAP2_HEARD;
 
 	aprs_service_notify_setting(&m_aprs_service, m_conn_handle,
 			SETTINGS_VIRTUAL_ID_WX_LIVE, true, value, sizeof(value));
@@ -886,6 +977,26 @@ static void handle_virtual_setting_write(uint8_t id, const uint8_t *data, size_t
 			}
 			break;
 
+		case SETTINGS_VIRTUAL_ID_HEARD:
+			// [first]: answer [stations, first, count n, n entries of HEARD_ENTRY_LEN bytes], newest first
+			{
+				uint8_t value[3 + HEARD_LIST_MAX * HEARD_ENTRY_LEN];
+				uint8_t first = (len >= 1) ? data[0] : 0;
+				uint8_t n = 0;
+				uint64_t now = time_base_get();
+
+				value[0] = stations_count();
+				value[1] = first;
+				while(n < HEARD_LIST_MAX && (uint16_t)first + n < stations_count()) {
+					heard_entry_bytes(stations_get((uint8_t)(first + n)), now, value + 3 + n * HEARD_ENTRY_LEN);
+					n++;
+				}
+				value[2] = n;
+				aprs_service_notify_setting(&m_aprs_service, m_conn_handle, id, true,
+						value, (uint16_t)(3 + n * HEARD_ENTRY_LEN));
+			}
+			break;
+
 		case SETTINGS_VIRTUAL_ID_TRACK_LIST:
 			// [first]: answer [tracks, first, count n, n entries of TRACKLOG_INFO_LEN bytes], oldest first
 			{
@@ -1111,6 +1222,57 @@ static void messages_restore_saved(void)
 }
 
 
+/* Long texts on the Messages screen scroll by themselves: after 2 s without a button, one
+ * step every 2 s; at the end back to the start. After three passes they stay at the start
+ * (the e-paper is not refreshed forever); a button or another screen starts anew. */
+static uint8_t m_msg_scroll_idle = 0;    // seconds since the last step, button or screen change
+static uint8_t m_msg_scroll_pos = 0;     // display_messages_scroll_set()
+static uint8_t m_msg_scroll_passes = 0;
+
+static void msg_scroll_reset(void)
+{
+	m_msg_scroll_idle = 0;
+	m_msg_scroll_passes = 0;
+	if(m_msg_scroll_pos != 0) {
+		m_msg_scroll_pos = 0;
+		display_messages_scroll_set(0);
+	}
+}
+
+/* Called once per second. */
+static void msg_scroll_tick(void)
+{
+	static display_state_t last_state = DISP_STATE_STARTUP;
+	static uint8_t last_page = 0;
+
+	if(m_display_state != last_state || m_display_msg_page != last_page) {
+		last_state = m_display_state;
+		last_page = m_display_msg_page;
+		msg_scroll_reset();
+		return;
+	}
+
+	if(m_display_state != DISP_STATE_MESSAGES || menusystem_is_active()
+			|| !display_messages_scroll_needed() || m_msg_scroll_passes >= 3) {
+		return;
+	}
+
+	if(++m_msg_scroll_idle < 2) {
+		return;
+	}
+	m_msg_scroll_idle = 0;
+
+	if(display_messages_scroll_at_end()) {
+		m_msg_scroll_pos = 0; // back to the start (and a pause there)
+		m_msg_scroll_passes++;
+	} else {
+		m_msg_scroll_pos++;
+	}
+	display_messages_scroll_set(m_msg_scroll_pos);
+	m_epaper_update_requested = true;
+}
+
+
 /* Called once per second from the main loop. */
 static void process_messages(void)
 {
@@ -1118,6 +1280,8 @@ static void process_messages(void)
 		msglog_process(); // finish writing the log before switching off
 		return;
 	}
+
+	msg_scroll_tick();
 
 	uint32_t changes = messages_change_count();
 	messages_loop(time_base_get());
@@ -1330,6 +1494,17 @@ static void cb_aprs_service(aprs_service_evt_t *evt)
 							display_set_inverted(evt->params.setting.data[0] != 0);
 							m_epaper_force_full_refresh = true;
 							m_epaper_update_requested = true;
+							err_code = NRF_SUCCESS;
+						}
+						break;
+
+					case SETTINGS_ID_BACKLIGHT:
+						// validate and apply immediately
+						if(evt->params.setting.data_len != 1 || evt->params.setting.data[0] > 2) {
+							err_code = NRF_ERROR_INVALID_DATA;
+						} else {
+							m_backlight_mode = evt->params.setting.data[0];
+							backlight_apply();
 							err_code = NRF_SUCCESS;
 						}
 						break;
@@ -1850,10 +2025,9 @@ static void cb_lora(lora_evt_t evt, const lora_evt_data_t *data)
 	aprs_frame_t decoded_frame;
 	aprs_rx_raw_data_t raw;
 
-	// stay on the packet detail, circles and messages screens when packets arrive
-	bool switch_to_rxd = (m_display_state != DISP_STATE_LORA_PACKET_DETAIL)
-		&& (m_display_state != DISP_STATE_CIRCLES)
-		&& (m_display_state != DISP_STATE_MESSAGES);
+	// only the user changes the screens: a received packet just shows up on the RX overview
+	// if that is on the display already (new messages still open the messages screen)
+	bool switch_to_rxd = (m_display_state == DISP_STATE_LORA_RX_OVERVIEW);
 
 	switch(evt)
 	{
@@ -1878,11 +2052,26 @@ static void cb_lora(lora_evt_t evt, const lora_evt_data_t *data)
 				switch_to_rxd = false;
 			}
 
-			if(decode_ok && decoded_frame.has_pos) {
+			if(decode_ok) {
+				// every frame counts for the list of heard stations (position only from position reports)
 				char own_call[16];
 				aprs_get_source(own_call, sizeof(own_call));
 				if(strcasecmp(decoded_frame.source, own_call) != 0) {
-					stations_update(decoded_frame.source, decoded_frame.lat, decoded_frame.lon, time_base_get());
+					stations_rx_t heard = {
+						.call      = decoded_frame.source,
+						.has_pos   = decoded_frame.has_pos,
+						.lat       = decoded_frame.lat,
+						.lon       = decoded_frame.lon,
+						.alt       = decoded_frame.alt,
+						.unix_time = rx_time_valid ? (uint32_t)rx_timestamp : 0,
+						.rssi      = data->rx_packet_data.rssi,
+						.snr       = data->rx_packet_data.snr,
+						.table     = decoded_frame.table,
+						.symbol    = decoded_frame.symbol,
+						.via       = decoded_frame.via,
+						.comment   = decoded_frame.comment,
+					};
+					stations_heard(&heard, time_base_get());
 				}
 			}
 
@@ -2030,10 +2219,15 @@ static void cb_bme280(bme280_evt_t evt)
  */
 static void cb_buttons(uint8_t btn_id, uint8_t evt)
 {
-	// enable backlight on any button event
-	APP_ERROR_CHECK(app_timer_stop(m_backlight_timer));
-	led_on(LED_EPAPER_BACKLIGHT);
-	APP_ERROR_CHECK(app_timer_start(m_backlight_timer, APP_TIMER_TICKS(3000), NULL));
+	// light: auto = on for 3 s after any button event; always on / off: nothing to do
+	if(m_backlight_mode == 0) {
+		APP_ERROR_CHECK(app_timer_stop(m_backlight_timer));
+		led_on(LED_EPAPER_BACKLIGHT);
+		APP_ERROR_CHECK(app_timer_start(m_backlight_timer, APP_TIMER_TICKS(3000), NULL));
+	}
+
+	// a long message text starts from the beginning again (scrolls after 2 s without a button)
+	msg_scroll_reset();
 
 	// ensure the BME280 readout is up to date if the user is interacting with the device
 	readout_bme280_if_already_powered();
@@ -2057,6 +2251,9 @@ static void cb_buttons(uint8_t btn_id, uint8_t evt)
 								&& history->history[m_display_rx_index].rx_timestamp == 0);
 
 						m_display_rx_index %= (APRS_RX_HISTORY_SIZE + 1);
+					} else if(m_display_state == DISP_STATE_CIRCLES) {
+						// zoom in by 20 % per touch up to 200 %, then back to 100 %
+						display_circles_zoom_step();
 					} else if(m_display_state == DISP_STATE_MESSAGES) {
 						// next page of older messages, wraps to the newest
 						uint8_t pages = (messages_count() + 3) / 4;
@@ -2266,6 +2463,13 @@ static void cb_settings(settings_evt_t evt, settings_id_t id)
 				display_set_inverted(buffer[0] != 0);
 			}
 
+			len = sizeof(buffer);
+			err_code = settings_query(SETTINGS_ID_BACKLIGHT, buffer, &len);
+			if(err_code == NRF_SUCCESS && len >= 1 && buffer[0] <= 2 && buffer[0] != m_backlight_mode) {
+				m_backlight_mode = buffer[0];
+				backlight_apply();
+			}
+
 			{
 				// messages saved by earlier firmware (before the flash log)
 				size_t msg_len = sizeof(m_msg_saved);
@@ -2464,6 +2668,19 @@ static void cb_menusystem(menusystem_evt_t evt, const menusystem_evt_data_t *dat
 				ret_code_t err_code = settings_write(SETTINGS_ID_DISPLAY_INVERT, &inverted, sizeof(inverted));
 				if(err_code != NRF_SUCCESS) {
 					NRF_LOG_WARNING("Could not store the inverted colors: 0x%08x", err_code);
+				}
+			}
+			break;
+
+		case MENUSYSTEM_EVT_BACKLIGHT_CHANGED:
+			if(data->backlight.mode <= 2) {
+				uint8_t mode = data->backlight.mode;
+				m_backlight_mode = mode;
+				backlight_apply();
+
+				ret_code_t err_code = settings_write(SETTINGS_ID_BACKLIGHT, &mode, sizeof(mode));
+				if(err_code != NRF_SUCCESS) {
+					NRF_LOG_WARNING("Could not store the light mode: 0x%08x", err_code);
 				}
 			}
 			break;

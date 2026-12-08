@@ -211,6 +211,9 @@ void epaper_fb_fill_rect(uint8_t left, uint8_t top, uint8_t right, uint8_t botto
  */
 void epaper_fb_set_font(const GFXfont *font);
 
+/**@brief Draw text enlarged: every font pixel becomes scale x scale pixels (1..4, default 1). */
+void epaper_fb_set_text_scale(uint8_t scale);
+
 /**@brief Draw the given character using the current font.
  * @details
  * The character will be drawn at the current cursor position. The cursor will

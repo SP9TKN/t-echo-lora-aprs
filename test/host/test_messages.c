@@ -312,6 +312,25 @@ static void test_stations(void)
 	stations_update("", 1, 1, 1);
 	CHECK(stations_count() == STATIONS_MAX, "empty call ignored");
 
+	// heard stations: every frame counts, the position only from position reports
+	stations_clear();
+	stations_rx_t rx = {"N3CALL-9", true, 50.1f, 19.2f, 300.0f, 1796477000u, -95.0f, 7.25f, '/', 'b',
+		"WIDE1-1", "a comment that is much longer than the 28 bytes of the list"};
+	stations_heard(&rx, 5000);
+	stations_rx_t rx2 = {"N3CALL-9", false, 0.0f, 0.0f, 0.0f, 1796477060u, -101.0f, -3.5f, 0, 0, "", "status"};
+	stations_heard(&rx2, 65000);
+	const station_t *st = stations_get(0);
+	CHECK(stations_count() == 1 && st->frames == 2 && st->has_pos && st->lat == 50.1f && st->lon == 19.2f && st->alt == 300.0f,
+			"a frame without position keeps the position: frames %u", (unsigned)st->frames);
+	CHECK(st->heard_ms == 65000 && st->heard_unix == 1796477060u && st->rssi == -101.0f && st->snr == -3.5f
+			&& strcmp(st->comment, "status") == 0 && st->via[0] == '\0' && st->table == '/' && st->symbol == 'b',
+			"signal, time, path and comment of the last frame, symbol of the last position");
+	stations_rx_t rx3 = {"N4CALL", false, 0, 0, 0, 0, -90.0f, 9.0f, 0, 0, NULL, "a comment that is much longer than the 28 bytes"};
+	stations_heard(&rx3, 70000);
+	CHECK(stations_count() == 2 && strcmp(stations_get(0)->call, "N4CALL") == 0 && !stations_get(0)->has_pos
+			&& strlen(stations_get(0)->comment) == STATIONS_COMMENT_LEN - 1 && stations_get(0)->via[0] == '\0',
+			"station without position listed (not on Circles), long comment cut");
+
 	// Circles setting
 	const circles_config_t *c = circles_get();
 	CHECK(c->n_rings == 1 && c->radius_100m[0] == 250 && c->max_age_min == 60, "default: 25 km, 60 min");

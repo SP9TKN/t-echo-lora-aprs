@@ -39,8 +39,20 @@ static circles_config_t m_circles = {
 };
 
 
-void stations_update(const char *call, float lat, float lon, uint64_t now_ms)
+static void copy_text(char *dst, size_t len, const char *src)
 {
+	if(!src) {
+		dst[0] = '\0';
+		return;
+	}
+	strncpy(dst, src, len - 1);
+	dst[len - 1] = '\0';
+}
+
+
+void stations_heard(const stations_rx_t *rx, uint64_t now_ms)
+{
+	const char *call = rx->call;
 	if(!call || !call[0]) {
 		return;
 	}
@@ -54,7 +66,12 @@ void stations_update(const char *call, float lat, float lon, uint64_t now_ms)
 		}
 	}
 
-	if(pos == m_count) {
+	station_t old;
+	bool known = (pos < m_count);
+	if(known) {
+		old = m_stations[pos];
+	} else {
+		memset(&old, 0, sizeof(old));
 		if(m_count < STATIONS_MAX) {
 			m_count++;
 		} else {
@@ -66,11 +83,36 @@ void stations_update(const char *call, float lat, float lon, uint64_t now_ms)
 	memmove(&m_stations[1], &m_stations[0], pos * sizeof(station_t));
 
 	station_t *s = &m_stations[0];
-	strncpy(s->call, call, STATIONS_CALL_LEN - 1);
-	s->call[STATIONS_CALL_LEN - 1] = '\0';
-	s->lat = lat;
-	s->lon = lon;
+	*s = old;
+	copy_text(s->call, STATIONS_CALL_LEN, call);
+	if(rx->has_pos) {
+		s->has_pos = true;
+		s->lat = rx->lat;
+		s->lon = rx->lon;
+		s->alt = rx->alt;
+		s->table = rx->table;
+		s->symbol = rx->symbol;
+	}
 	s->heard_ms = now_ms;
+	s->heard_unix = rx->unix_time;
+	if(s->frames < 0xFFFF) {
+		s->frames++;
+	}
+	s->rssi = rx->rssi;
+	s->snr = rx->snr;
+	copy_text(s->via, STATIONS_VIA_LEN, rx->via);
+	copy_text(s->comment, STATIONS_COMMENT_LEN, rx->comment);
+}
+
+
+void stations_update(const char *call, float lat, float lon, uint64_t now_ms)
+{
+	stations_rx_t rx = {
+		.call = call, .has_pos = true, .lat = lat, .lon = lon, .alt = 0.0f,
+		.unix_time = 0, .rssi = 0.0f, .snr = 0.0f, .table = '/', .symbol = '.',
+		.via = "", .comment = "",
+	};
+	stations_heard(&rx, now_ms);
 }
 
 
