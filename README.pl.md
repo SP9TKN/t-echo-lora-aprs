@@ -66,13 +66,16 @@ Nowe w tym forku:
   pamięć; pełna pamięć kończy zapis. Reset nie przerywa zapisu, wyłączenie T-Echo go kończy. Na T-Echo: *Track →
   Tracks* pokazuje ślady, najnowszy na górze; dwukrotne wciśnięcie śladu go kasuje. Konfigurator pokazuje te same
   ślady i zapisuje każdy z nich albo wszystkie w jednym pliku jako **GPX** (aplikacje z mapami i planery tras,
-  np. Mapy.cz) albo **KML** (Google Earth; układ KML z T-Decka, więc T-Deck też go czyta). Reset albo dłuższy brak
+  np. Mapy.cz) albo **KML** (Google Earth; układ KML z T-Decka, więc T-Deck też go czyta). Każdy punkt ma czas
+  (UTC), pozycję i wysokość oraz **prędkość i kurs**, które konfigurator liczy z sąsiednich punktów (GPX:
+  rozszerzenie Garmin TrackPointExtension v2; KML: tablice danych, Google Earth pokazuje je pod profilem
+  wysokości, T-Deck je czyta). Reset albo dłuższy brak
   fixu zaczyna nową część śladu. Pasek u góry pokazuje kropkę, gdy ślad się zapisuje, a kwadrat, gdy nie; ekran
   Tracker pisze *Track: recording* albo *off*. Menu główne to teraz *Receiver, Tracker, Track, Settings, Info,
   Shutdown*; *APRS Config* przeniesione do *Settings*.
 - **Pasek u góry**: TX i RX jeden nad drugim (przerywana ramka = wyłączone, czarne = nadaje albo odbiera), znacznik
-  zapisu śladu, używany symbol jako mały obrazek (pieszy, rower albo samochód; inne symbole jako ich kod)
-  i bateria.
+  zapisu śladu, używany symbol jako mały obrazek (pieszy, rower, motocykl, samochód albo ciężarówka – każdy
+  symbol z menu; Custom i inne symbole jako pinezka z kodem symbolu) i bateria.
 - **Ekrany zmieniają się tylko przyciskiem**: nowa słyszana stacja nie przełącza już na *odebrane ramki* (nowa
   wiadomość dalej otwiera *Messages*). Kolejność: GNSS, Tracker, odebrane ramki, szczegóły ramki, **Circles**,
   zegar i pogoda, Messages. W szczegółach ramki pełna wskazówka pokazuje kierunek do stacji, kropkowana – Twój

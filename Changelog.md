@@ -4,8 +4,10 @@ Changes of the fork [SP9TKN/t-echo-lora-aprs](https://github.com/SP9TKN/t-echo-l
 
 ## New and changed features
 
+- GPX and KML files of the tracks: speed and course for every point, worked out by the configurator from the neighbouring points (a stop does not lower the speed around it). GPX: Garmin TrackPointExtension v2 (speed in m/s, course), as in the T-Deck GPX; KML: data arrays `predkosc` (km/h) and `kurs` under the names of the T-Deck KML, shown by Google Earth under the elevation profile.
+- Heard tab of the configurator: the map link opens the station on aprs.fi.
 - Circles screen: the touch button zooms in by 20 % per press up to 200 %, the next press goes back to 100 %; the callsigns grow with the zoom (twice the small font, then the normal font). The speed is shown as the number above its unit.
-- Status line: TX and RX one above the other in larger letters, the track recorder mark (dot = recording, square = not), the map symbol as a small picture (person on foot, bicycle, car; other symbols as their code) in the middle between the recorder mark and the battery; the battery is narrower.
+- Status line: TX and RX one above the other in larger letters, the track recorder mark (dot = recording, square = not), the map symbol as a small picture (every symbol of the menu: jogger, bicycle, motorcycle, car, truck; Custom and other symbols as a map pin with their code) in the middle between the recorder mark and the battery; the battery is narrower.
 - Tracker screen: `Track: recording` or `off`.
 - Screens change only on the bottom-left button: a newly heard station no longer switches to the received packets (a new message still opens `Messages`). `Circles` comes right after the packet details, then the clock.
 - Packet details: the dotted needle (own heading) only while moving, from 3.6 km/h; standing, its direction was noise next to the needle to the station.

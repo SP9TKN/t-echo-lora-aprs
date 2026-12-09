@@ -7,10 +7,13 @@
 #   t-echo-lora-aprs-<version>.uf2          update (SoftDevice S140 7.2.0 already on the T-Echo)
 #   t-echo-lora-aprs-with-sd-<version>.uf2  first installation (includes the SoftDevice)
 #
-# Usage:  powershell -ExecutionPolicy Bypass -File build_win.ps1 [-Clean] [-GccBin <path>]
+# Usage:  powershell -ExecutionPolicy Bypass -File build_win.ps1 [-Clean] [-GccBin <path>] [-ExtraCFlags <flags>]
 #         (or set the environment variable GNU_INSTALL_ROOT to the bin\ folder of the compiler)
+#         -ExtraCFlags: more compiler flags for a private build (use it with -Clean, and build
+#         with -Clean again afterwards: make does not see changed flags)
 param(
 	[switch]$Clean,
+	[string]$ExtraCFlags = '',
 	[string]$GccBin = $(if ($env:GNU_INSTALL_ROOT) { $env:GNU_INSTALL_ROOT } else { "$env:USERPROFILE\xpack-arm-gcc\xpack-arm-none-eabi-gcc-9.3.1\bin\" }),
 	[string]$Msys = 'C:\msys64'
 )
@@ -29,7 +32,7 @@ $ver  = "$base-sp9tkn-" + (Get-Date -Format 'yyMMdd-HHmm')
 # the version is compiled into these two files only - force their recompilation
 Remove-Item -Force _build/nrf52840_xxaa/main.c.o, _build/nrf52840_xxaa/menusystem.c.o -ErrorAction SilentlyContinue
 
-mingw32-make -j16 "GNU_INSTALL_ROOT=$gcc" "VERSION=$ver"
+mingw32-make -j16 "GNU_INSTALL_ROOT=$gcc" "VERSION=$ver" "EXTRA_CFLAGS=$ExtraCFlags"
 if ($LASTEXITCODE -ne 0) { Write-Host "Build failed" -ForegroundColor Red; exit 1 }
 $app = '_build/nrf52840_xxaa.hex'
 $sd  = 'nrf5-sdk/components/softdevice/s140/hex/s140_nrf52_7.2.0_softdevice.hex'

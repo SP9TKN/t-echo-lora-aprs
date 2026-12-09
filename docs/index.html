@@ -351,7 +351,7 @@ details.log pre{max-height:260px;overflow:auto;font:12px/1.45 ui-monospace,Conso
     <div class="tlist" id="trkTab" hidden></div>
     <p class="empty-msg" id="trkEmpty" hidden>No tracks in the T-Echo.</p>
     <div class="btns"><button id="btnTrkGpx" class="btn" type="button" disabled>Download all as GPX</button><button id="btnTrkKml" class="btn ghost" type="button" disabled>Download all as KML</button><button id="btnTrkDel" class="btn ghost danger" type="button" disabled>Delete all</button></div>
-    <p class="hint">Newest first. Under each track: <b>GPX</b> or <b>KML</b> of that track, <b>Delete</b> only that track (its memory is free again). GPX: map apps and route planners (e.g. Mapy.cz); KML: Google Earth, the T-Deck reads it too. A reset or a longer time without a fix starts a new part of a track. Times are UTC in the files. Deleting cannot be undone. In the T-Echo menu: Track → Tracks (press a track twice to delete it), Track → Delete all.</p>
+    <p class="hint">Newest first. Under each track: <b>GPX</b> or <b>KML</b> of that track, <b>Delete</b> only that track (its memory is free again). GPX: map apps and route planners (e.g. Mapy.cz); KML: Google Earth, the T-Deck reads it too. Every point has its time, position and altitude, and the speed and course worked out from the neighbouring points (GPX: Garmin extension, read e.g. by Garmin and Strava; KML: shown by Google Earth under the elevation profile). A reset or a longer time without a fix starts a new part of a track. Times are UTC in the files. Deleting cannot be undone. In the T-Echo menu: Track → Tracks (press a track twice to delete it), Track → Delete all.</p>
   </div>
 </section>
 
@@ -1648,8 +1648,24 @@ function trkParse(recs){ // records (src/tracklog.h) -> tracks of parts of point
     seg.push({t:dv.getUint32(0,true),la:dv.getInt32(4,true)/1e7,lo:dv.getInt32(8,true)/1e7,alt:dv.getInt16(12,true)});
   }
   const out=tracks.filter(t=>t.segs.length);
-  for(const t of out){const p=t.segs.flat();t.n=p.length;t.t0=p[0].t;t.t1=p[p.length-1].t;t.dist=0;for(let i=1;i<p.length;i++)t.dist+=hav(p[i-1],p[i]);}
+  for(const t of out){const p=t.segs.flat();t.n=p.length;t.t0=p[0].t;t.t1=p[p.length-1].t;t.dist=0;for(let i=1;i<p.length;i++)t.dist+=hav(p[i-1],p[i]);
+    for(const s of t.segs)trkMotion(s);}
   out.bad=bad;return out;
+}
+function brgDeg(a,b){const r=Math.PI/180,f1=a.la*r,f2=b.la*r,dl=(b.lo-a.lo)*r;
+  return (Math.atan2(Math.sin(dl)*Math.cos(f2),Math.cos(f1)*Math.sin(f2)-Math.sin(f1)*Math.cos(f2)*Math.cos(dl))/r+360)%360;}
+/* Speed [m/s] and course [degrees] of each point of a part, from its neighbours (the T-Echo stores a point every
+   2 s while moving, nothing while standing): over the interval before and the one after the point; an interval of
+   more than 10 s (a stop) is left out unless there is no other, so the first point after a stop gets the speed of
+   the ride that follows. One point alone: unknown (null). */
+function trkMotion(s){
+  const GAP=10;
+  for(let i=0;i<s.length;i++){
+    const p=s[i],a=s[i-1],b=s[i+1],da=a?p.t-a.t:0,db=b?b.t-p.t:0,okA=da>0&&da<=GAP,okB=db>0&&db<=GAP;
+    const [u,v]=okA&&okB?[a,b]:okA?[a,p]:okB?[p,b]:da>0&&db>0?[a,b]:da>0?[a,p]:db>0?[p,b]:[null,null];
+    if(!u){p.spd=p.crs=null;continue;}
+    const d=hav(u,v);p.spd=d/(v.t-u.t);p.crs=d>=1?brgDeg(u,v):null;
+  }
 }
 const xmlEsc=s=>String(s).replace(/[<>&"']/g,c=>({'<':'&lt;','>':'&gt;','&':'&amp;','"':'&quot;',"'":'&apos;'}[c]));
 const isoT=t=>new Date(t*1000).toISOString().replace('.000Z','Z');
@@ -1662,22 +1678,34 @@ function trkFileBase(T){
   const a=fmtLocal(T[0].t0).slice(0,10),b=fmtLocal(T[T.length-1].t1).slice(0,10);return `t-echo-tracks_${trkCall()}_${a}${b!==a?'_'+b:''}`;
 }
 function gpxFromTracks(T){
+  // speed [m/s] and course in the Garmin TrackPointExtension v2 (read by Garmin, Strava and others; as in the T-Deck GPX)
   const o=['<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="T-Echo LoRa-APRS (SP9TKN)" xmlns="http://www.topografix.com/GPX/1/1" '+
-    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">\n',
+    'xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:gpxtpx="http://www.garmin.com/xmlschemas/TrackPointExtension/v2" '+
+    'xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd '+
+    'http://www.garmin.com/xmlschemas/TrackPointExtension/v2 http://www8.garmin.com/xmlschemas/TrackPointExtensionv2.xsd">\n',
     `<metadata><name>${xmlEsc(T.length===1?trkTitle(T[0]):trkDocName(T))}</name><time>${isoT(T[0].t0)}</time></metadata>\n`];
+  const ext=p=>{const x=(p.spd!=null?`<gpxtpx:speed>${p.spd.toFixed(2)}</gpxtpx:speed>`:'')+(p.crs!=null?`<gpxtpx:course>${Math.round(p.crs)%360}</gpxtpx:course>`:'');
+    return x?`<extensions><gpxtpx:TrackPointExtension>${x}</gpxtpx:TrackPointExtension></extensions>`:'';};
   for(const t of T){o.push(`<trk><name>${xmlEsc(trkTitle(t))}</name><desc>${xmlEsc(trkDesc(t))}</desc>\n`);
-    for(const s of t.segs){o.push('<trkseg>\n');for(const p of s)o.push(`<trkpt lat="${p.la.toFixed(6)}" lon="${p.lo.toFixed(6)}"><ele>${p.alt}</ele><time>${isoT(p.t)}</time></trkpt>\n`);o.push('</trkseg>\n');}
+    for(const s of t.segs){o.push('<trkseg>\n');for(const p of s)o.push(`<trkpt lat="${p.la.toFixed(6)}" lon="${p.lo.toFixed(6)}"><ele>${p.alt}</ele><time>${isoT(p.t)}</time>${ext(p)}</trkpt>\n`);o.push('</trkseg>\n');}
     o.push('</trk>\n');}
   o.push('</gpx>\n');return o.join('');
 }
 function kmlFromTracks(T){ // layout of the T-Deck KML (one gx:Track per part), so the T-Deck reads it too
   const o=['<?xml version="1.0" encoding="UTF-8"?>\n<kml xmlns="http://www.opengis.net/kml/2.2" xmlns:gx="http://www.google.com/kml/ext/2.2"><Document>\n',
-    `<name>${xmlEsc(T.length===1?trkTitle(T[0]):trkDocName(T))}</name>\n<Style id="s"><LineStyle><color>ff29ffad</color><width>4</width></LineStyle></Style>\n`];
+    `<name>${xmlEsc(T.length===1?trkTitle(T[0]):trkDocName(T))}</name>\n<Style id="s"><LineStyle><color>ff29ffad</color><width>4</width></LineStyle></Style>\n`+
+    // speed [km/h] and course per point, under the names of the T-Deck KML (its parser reads them; Google Earth shows them in the elevation profile)
+    '<Schema id="d"><gx:SimpleArrayField name="predkosc" type="float"><displayName>Speed [km/h]</displayName></gx:SimpleArrayField>'+
+    '<gx:SimpleArrayField name="kurs" type="int"><displayName>Course [°]</displayName></gx:SimpleArrayField></Schema>\n'];
   for(const t of T){o.push(`<Folder><name>${xmlEsc(trkTitle(t))}</name><description>${xmlEsc(trkDesc(t))}</description>\n`);
     t.segs.forEach((s,k)=>{o.push(`<Placemark><name>${xmlEsc(t.segs.length>1?`${trkTitle(t)}, part ${k+1}`:trkTitle(t))}</name><styleUrl>#s</styleUrl><gx:Track><altitudeMode>clampToGround</altitudeMode>\n`);
       for(const p of s)o.push(`<when>${isoT(p.t)}</when>\n`);
       for(const p of s)o.push(`<gx:coord>${p.lo.toFixed(6)} ${p.la.toFixed(6)} ${p.alt}</gx:coord>\n`);
-      o.push('</gx:Track></Placemark>\n');});
+      o.push('<ExtendedData><SchemaData schemaUrl="#d"><gx:SimpleArrayData name="predkosc">\n');
+      for(const p of s)o.push(`<gx:value>${p.spd==null?'':(p.spd*3.6).toFixed(1)}</gx:value>\n`);
+      o.push('</gx:SimpleArrayData><gx:SimpleArrayData name="kurs">\n');
+      for(const p of s)o.push(`<gx:value>${p.crs==null?'':Math.round(p.crs)%360}</gx:value>\n`);
+      o.push('</gx:SimpleArrayData></SchemaData></ExtendedData></gx:Track></Placemark>\n');});
     o.push('</Folder>\n');}
   o.push('</Document></kml>\n');return o.join('');
 }
@@ -2213,13 +2241,25 @@ async function selfTest(){
      {const x=new DOMParser().parseFromString(saved.t,'application/xml'),q=s=>x.getElementsByTagName(s),p=q('trkpt')[0];
       ok(!q('parsererror').length&&q('trk').length===2&&q('trkseg').length===3&&q('trkpt').length===229,`GPX: 2 tracks, 3 parts, 229 points (damaged record skipped): ${q('trk').length}/${q('trkseg').length}/${q('trkpt').length}`);
       ok(Math.abs(+p.getAttribute('lat')-50.06174)<1e-4&&+p.getAttribute('lon')>19.93&&/^2\d\d$/.test(p.getElementsByTagName('ele')[0].textContent)&&/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(p.getElementsByTagName('time')[0].textContent),'GPX point: lat, lon, ele, UTC time');
-      ok(/^Track \d{4}-\d\d-\d\d \d\d:\d\d$/.test(q('trk')[0].getElementsByTagName('name')[0].textContent)&&/^\d[\d.]* k?m, \d+ min, 180 points\./.test(q('desc')[0].textContent),'GPX names and descriptions: '+q('desc')[0].textContent);}
+      ok(/^Track \d{4}-\d\d-\d\d \d\d:\d\d$/.test(q('trk')[0].getElementsByTagName('name')[0].textContent)&&/^\d[\d.]* k?m, \d+ min, 180 points\./.test(q('desc')[0].textContent),'GPX names and descriptions: '+q('desc')[0].textContent);
+      const pt=[...q('trkseg')[0].getElementsByTagName('trkpt')].map(e=>({la:+e.getAttribute('lat'),lo:+e.getAttribute('lon'),t:Date.parse(e.getElementsByTagName('time')[0].textContent)/1000,
+        spd:+((e.getElementsByTagNameNS('*','speed')[0]||{}).textContent),crs:+((e.getElementsByTagNameNS('*','course')[0]||{}).textContent)}));
+      const v5=hav(pt[4],pt[6])/(pt[6].t-pt[4].t),c5=brgDeg(pt[4],pt[6]),v0=hav(pt[0],pt[1])/(pt[1].t-pt[0].t),dc=Math.abs(((pt[5].crs-c5)+540)%360-180);
+      ok(x.documentElement.getAttribute('xmlns:gpxtpx')==='http://www.garmin.com/xmlschemas/TrackPointExtension/v2'&&x.getElementsByTagNameNS('*','TrackPointExtension').length===229,'GPX: TrackPointExtension v2 in every point');
+      ok(Math.abs(pt[5].spd-v5)<0.05&&dc<=1&&Math.abs(pt[0].spd-v0)<0.05&&pt[5].spd>1&&pt[5].spd<5,`GPX: speed and course from the neighbouring points (${pt[5].spd} m/s, ${pt[5].crs}°)`);
+      TRK.gpxSpd0=pt[0].spd;}
+     {const m=1/111195,P=[0,2,4,64,66,200].map((t,i)=>({t,la:50+5*m*Math.min(i,4),lo:19}));const A=P.slice(0,5);trkMotion(A);const B=[P[5]];trkMotion(B);
+      ok(A.every(p=>Math.abs(p.spd-2.5)<0.01&&Math.abs(p.crs)<0.5)&&B[0].spd===null&&B[0].crs===null,'speed: a stop (no points for 60 s) does not lower the speed around it; one point alone: unknown');}
      ok(/2 tracks, 229 points \(1 damaged record skipped\)/.test($('#msg').textContent),'message: '+$('#msg').textContent);
      const reads=M.trkReads;await trkDownload('kml');saved=TRK.saved;
      ok(saved.n.endsWith('.kml')&&saved.ty==='application/vnd.google-earth.kml+xml','all tracks as KML: '+saved.n);
      {const x=new DOMParser().parseFromString(saved.t,'application/xml'),q=s=>[...x.getElementsByTagNameNS('*',s)],trs=q('Track');
       const w=trs.reduce((a,t)=>a+t.getElementsByTagNameNS('*','when').length,0),c=trs.reduce((a,t)=>a+t.getElementsByTagNameNS('*','coord').length,0);
-      ok(!x.getElementsByTagName('parsererror').length&&q('Folder').length===2&&q('Placemark').length===3&&trs.length===3&&w===229&&c===229,'KML (T-Deck layout): 2 folders, 3 gx:Track, 229 points with times');}
+      ok(!x.getElementsByTagName('parsererror').length&&q('Folder').length===2&&q('Placemark').length===3&&trs.length===3&&w===229&&c===229,'KML (T-Deck layout): 2 folders, 3 gx:Track, 229 points with times');
+      const arr=n=>q('SimpleArrayData').filter(e=>e.getAttribute('name')===n).flatMap(e=>[...e.getElementsByTagNameNS('*','value')].map(v=>v.textContent));
+      const sp=arr('predkosc'),cr=arr('kurs');
+      ok(q('Schema').length===1&&q('SimpleArrayField').length===2&&sp.length===229&&cr.length===229&&Math.abs(+sp[0]-TRK.gpxSpd0*3.6)<0.1&&cr.every(v=>/^\d{1,3}$/.test(v)&&+v<360),
+        `KML: speed [km/h] and course in every point (first ${sp[0]} km/h, ${cr[0]}°)`);}
      ok(M.trkReads===reads,'the second file uses the downloaded records');
      TRK.saved=null;$('#trkTab .titem:last-child button[data-act=gpx]').click();await wait(()=>TRK.saved&&!TRK.busy);saved=TRK.saved;
      ok(saved&&/^t-echo-track_N0CALL-\d+_\d{4}-\d\d-\d\d_\d{4}\.gpx$/.test(saved.n)&&new DOMParser().parseFromString(saved.t,'application/xml').getElementsByTagName('trkpt').length===180,'row GPX: the oldest track alone, '+(saved&&saved.n));

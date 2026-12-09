@@ -49,6 +49,13 @@
 #include "fonts/Font_DIN1451Mittel_10.h"
 #include "fonts/Org_01.h"
 
+#ifdef STARTUP_LOGO
+/* Another picture on the start screen, for a private build (build_win.ps1 -ExtraCFlags
+ * "-DSTARTUP_LOGO -I<folder>"): startup_logo.h in that folder provides startup_logo_draw(),
+ * which draws above y = 135 instead of the kick scooter. */
+#include "startup_logo.h"
+#endif
+
 // all "extern" variables come from main.c
 
 extern nmea_data_t m_nmea_data;
@@ -437,8 +444,8 @@ static void draw_ring(int16_t cx, int16_t cy, int16_t r_in, int16_t r_out)
 }
 
 
-/* line w pixels thick, e.g. a dark frame tube */
-static void thick_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t w)
+/* line w pixels thick, e.g. a dark frame tube (only on the start screen) */
+static void __attribute__((unused)) thick_line(int16_t x0, int16_t y0, int16_t x1, int16_t y1, uint8_t w)
 {
 	for(int16_t ox = 0; ox < w; ox++) {
 		for(int16_t oy = 0; oy < w; oy++) {
@@ -473,16 +480,96 @@ static void seg(int16_t x0, int16_t y0, int16_t x1, int16_t y1)
 }
 
 
-/* The map symbol in the status line, centered on (cx, cy), at most 25 x 15 pixels:
- * a walking person, a bicycle or a car for the symbols of the SmartBeaconing presets, else the
- * symbol code. */
+/* 27 x 14 pictures for the status line, one row per word, the leftmost pixel in bit 26 */
+
+/*
+ * ................####.......
+ * ..................##.......
+ * ............#####.#.#......
+ * .##.##############.###.....
+ * ..################..##.....
+ * ..#####...###############..
+ * .##...##.#######...##.#.##.
+ * ##.....#########..##.##..##
+ * #.....#########...#...#...#
+ * #...###.#.........#...##..#
+ * #.......#######...#.......#
+ * ##.....##.........##.....##
+ * .##...##...........##...##.
+ * ..#####.............#####..
+ */
+static const uint32_t m_icon_motorcycle[14] = {
+	0x0000780, 0x0000180, 0x0007D40, 0x37FFEE0,
+	0x1FFFE60, 0x1F1FFFC, 0x31BF8D6, 0x60FF9B3,
+	0x41FF111, 0x4740119, 0x407F101, 0x60C0183,
+	0x31800C6, 0x1F0007C,
+};
+
+/*
+ * ################...........
+ * ################...........
+ * ################..#####....
+ * ################..#..###...
+ * ################..#...###..
+ * ################..#....###.
+ * ################..#########
+ * ################..#########
+ * ################..#########
+ * ####...########...###...###
+ * ###.###.###########.###.###
+ * ...#####...........#####...
+ * ...#####...........#####...
+ * ....###.............###....
+ */
+static const uint32_t m_icon_truck[14] = {
+	0x7FFF800, 0x7FFF800, 0x7FFF9F0, 0x7FFF938,
+	0x7FFF91C, 0x7FFF90E, 0x7FFF9FF, 0x7FFF9FF,
+	0x7FFF9FF, 0x78FF1C7, 0x777FF77, 0x0F800F8,
+	0x0F800F8, 0x0700070,
+};
+
+static void draw_bits27(int16_t x0, int16_t y0, const uint32_t rows[14])
+{
+	for(int16_t y = 0; y < 14; y++) {
+		for(int16_t x = 0; x < 27; x++) {
+			if(rows[y] & (1UL << (26 - x))) {
+				epaper_fb_set_pixel(x0 + x, y0 + y, EPAPER_COLOR_BLACK);
+			}
+		}
+	}
+}
+
+
+typedef enum { SYM_ICON_CODE, SYM_ICON_WALK, SYM_ICON_BIKE, SYM_ICON_MOTORCYCLE, SYM_ICON_CAR, SYM_ICON_TRUCK } sym_icon_t;
+
+/* The picture for a map symbol: the symbols of the T-Echo menu (Jogger, Bicycle, Motorcycle, Car,
+ * Truck) and their relatives; anything else (Custom) is shown by its code. */
+static sym_icon_t symbol_icon(char table, char symbol)
+{
+	if(table != '/') {
+		return SYM_ICON_CODE;
+	}
+	switch(symbol) {
+		case '[': return SYM_ICON_WALK;                       // jogger
+		case 'b': return SYM_ICON_BIKE;                       // bicycle
+		case '<': return SYM_ICON_MOTORCYCLE;                 // motorcycle
+		case '>': case 'j': case 'v': return SYM_ICON_CAR;    // car, jeep, van
+		case 'k': case 'u': return SYM_ICON_TRUCK;            // truck, semi truck
+		default:  return SYM_ICON_CODE;
+	}
+}
+
+
+/* The map symbol in the status line, centered on (cx, cy), at most 31 x 15 pixels, facing right:
+ * a jogger, bicycle, motorcycle, car or truck; any other symbol (Custom) as a map pin with the
+ * symbol code beside it. */
 static void draw_symbol_icon(int16_t cx, int16_t cy)
 {
 	char table, symbol;
 	aprs_get_icon(&table, &symbol);
 
-	switch(beacon_preset_for_symbol(table, symbol)) {
-		case BEACON_PRESET_WALK:
+	switch(symbol_icon(table, symbol)) {
+		case SYM_ICON_WALK:
 			hline(cx - 1, cx, cy - 7, EPAPER_COLOR_BLACK);                        // head
 			epaper_fb_fill_rect(cx - 2, cy - 6, cx + 1, cy - 5, EPAPER_COLOR_BLACK);
 			hline(cx - 1, cx, cy - 4, EPAPER_COLOR_BLACK);
@@ -497,7 +584,7 @@ static void draw_symbol_icon(int16_t cx, int16_t cy)
 			seg(cx, cy + 2, cx + 3, cy + 7);
 			break;
 
-		case BEACON_PRESET_BIKE:
+		case SYM_ICON_BIKE:
 			{
 				const int16_t wy = cy + 3; // axles
 				draw_ring(cx - 8, wy, 3, 4);                                       // wheels
@@ -514,7 +601,15 @@ static void draw_symbol_icon(int16_t cx, int16_t cy)
 			}
 			break;
 
-		case BEACON_PRESET_CAR:
+		case SYM_ICON_MOTORCYCLE:
+			draw_bits27(cx - 13, cy - 6, m_icon_motorcycle);
+			break;
+
+		case SYM_ICON_TRUCK:
+			draw_bits27(cx - 13, cy - 6, m_icon_truck);
+			break;
+
+		case SYM_ICON_CAR:
 			for(int16_t i = 0; i < 4; i++) {                                       // cabin
 				hline(cx - 4 - i, cx + 4 + i, cy - 6 + i, EPAPER_COLOR_BLACK);
 			}
@@ -534,9 +629,16 @@ static void draw_symbol_icon(int16_t cx, int16_t cy)
 
 		default:
 			{
+				// map pin (9 x 14) and the code, together in the middle
 				char code[3] = {table, symbol, '\0'};
 				int16_t w = epaper_fb_calc_text_width(code);
-				epaper_fb_move_to(cx - w / 2, cy + 6);
+				int16_t px = cx - (9 + 2 + w) / 2 + 4;
+				draw_ring(px, cy - 3, 2, 4);                                       // head with its hole
+				for(int16_t y = cy; y <= cy + 6; y++) {                            // point
+					int16_t hw = (3 * (cy + 6 - y) + 3) / 7;
+					hline(px - hw, px + hw, y, EPAPER_COLOR_BLACK);
+				}
+				epaper_fb_move_to(px + 7, cy + 6);
 				epaper_fb_draw_string(code, EPAPER_COLOR_BLACK);
 			}
 			break;
@@ -1123,6 +1225,10 @@ void redraw_display(bool full_update)
 		switch(m_display_state)
 		{
 			case DISP_STATE_STARTUP:
+#ifdef STARTUP_LOGO
+				startup_logo_draw();
+				epaper_fb_set_font(&din1451m10pt7b);
+#else
 				{
 					// kick scooter (Yedoo Wolfer style), riding to the right, standing on the name of the squad
 					const int16_t wy = 86; // height of the axles
@@ -1164,6 +1270,7 @@ void redraw_display(bool full_update)
 					epaper_fb_move_to(100 - epaper_fb_calc_text_width(squad) / 2, wy + 35);
 					epaper_fb_draw_string(squad, EPAPER_COLOR_BLACK);
 				}
+#endif
 
 				{
 					// author, then the version with the callsign of the fork in capitals, split like in Info:

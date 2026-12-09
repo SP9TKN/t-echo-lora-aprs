@@ -66,12 +66,15 @@ New in this fork:
   does. On the T-Echo: *Track → Tracks* lists the tracks, newest first; pressing a track twice deletes it. The
   configurator lists the same tracks and saves each of them, or all in one file, as **GPX** (map apps and route
   planners, e.g. Mapy.cz) or **KML** (Google Earth; the layout of the T-Deck KML, so the T-Deck reads it too).
+  Every point has its time (UTC), position and altitude, and the **speed and course** the configurator works out
+  from the neighbouring points (GPX: Garmin TrackPointExtension v2; KML: data arrays shown by Google Earth under
+  the elevation profile, read by the T-Deck).
   A reset or a longer time without a fix starts a new part of a track. The status line shows a dot while a track
   is recorded and a square when not; the Tracker screen says *Track: recording* or *off*. The main menu is now
   *Receiver, Tracker, Track, Settings, Info, Shutdown*; *APRS Config* moved into *Settings*.
 - **Status line**: TX and RX one above the other (dashed = off, black = transmitting or receiving), the track
-  recorder mark, the map symbol in use as a small picture (person on foot, bicycle or car; other symbols as their
-  code) and the battery.
+  recorder mark, the map symbol in use as a small picture (jogger, bicycle, motorcycle, car or truck – every
+  symbol of the menu; Custom and other symbols as a map pin with their code) and the battery.
 - **Screens change only when you press the button**: a newly heard station no longer switches to *Received
   packets* (a new message still opens *Messages*). Order: GNSS, Tracker, Received packets, Packet details,
   **Circles**, Clock and weather, Messages. On *Packet details* the solid needle points to the station; the dotted
