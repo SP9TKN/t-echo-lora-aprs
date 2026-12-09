@@ -1743,7 +1743,7 @@ function renderHeard(){
     const v2=[];
     if(h.pos){if(h.dist!=null)v2.push(`<span><b>${esc(fmtDist(h.dist))}</b> ${WINDS[Math.round(h.brg/22.5)%16]} (${h.brg}°)</span>`);
       v2.push(`<span>${h.lat.toFixed(5)}, ${h.lon.toFixed(5)}${h.alt!=null?' · '+esc(fmtAlt(h.alt)):''}</span>`);
-      v2.push(`<span><a href="https://www.openstreetmap.org/?mlat=${h.lat.toFixed(5)}&amp;mlon=${h.lon.toFixed(5)}#map=13/${h.lat.toFixed(5)}/${h.lon.toFixed(5)}" target="_blank" rel="noopener">map</a></span>`);}
+      v2.push(`<span><a href="https://aprs.fi/#!call=a%2F${encodeURIComponent(h.call)}&amp;timerange=3600&amp;tail=3600" target="_blank" rel="noopener" title="${esc(h.call)} on aprs.fi">map</a></span>`);}
     else v2.push('<span>no position yet</span>');
     if(h.via)v2.push(`<span>via ${esc(h.via)}</span>`);
     return `<div class="hitem"><div class="l1"><span class="call">${esc(h.call)}</span>${h.sym?`<span class="vals">${esc(h.sym)}${sym?' '+esc(sym):''}</span>`:''}</div>`+
@@ -2121,7 +2121,7 @@ async function selfTest(){
      ok(items.length===3&&/^3 stations$/.test($('#hrdState').textContent)&&/N0CALL-9/.test(items[0].textContent)&&/17 frames/.test(t)&&/RSSI -97 dBm · SNR 6\.25 dB/.test(t),'Heard: 3 stations, newest first, frames and signal: '+$('#hrdState').textContent);
      ok(/1\.83 km ENE \(58°\)/.test(items[0].textContent)&&/50\.07000, 19\.95000 · 230 m/.test(items[0].textContent)&&/via WIDE1-1/.test(items[0].textContent)&&/on the way home/.test(items[0].textContent)&&/Bicycle/.test(items[0].textContent),'Heard: distance, direction, position, path, comment and symbol');
      ok(/no position yet/.test(items[2].textContent)&&/status only/.test(items[2].textContent)&&/21 min ago/.test(items[2].textContent),'Heard: a station without a position');
-     ok(items[0].querySelector('a[href^="https://www.openstreetmap.org/?mlat=50.07000"]'),'Heard: map link');
+     ok(items[0].querySelector('a[href="https://aprs.fi/#!call=a%2FN0CALL-9&timerange=3600&tail=3600"]'),'Heard: map link to aprs.fi');
      ok(document.documentElement.scrollWidth<=document.documentElement.clientWidth+1,'no sideways scrolling');}
     {const keep=M.heard;M.heard=[];for(let i=0;i<24;i++)M.heard.push({call:'N'+i+'CALL',age:i*10,frames:i+1,rssi:-90-i,snr:i%5,lat:50+i/100,lon:19,alt:200,sym:'/[',dist:1000*i,brg:i*15,via:'',cmt:''});
      M.heardReads=0;await gq(hrdRead);ok(HRD.list.length===24&&M.heardReads===8&&HRD.list[23].call==='N23CALL','Heard: 24 stations read in 8 pieces of 3');
